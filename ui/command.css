@@ -1,0 +1,31 @@
+#back{position:fixed;inset:0;background:var(--dim);animation:fade .2s}
+@keyframes popbar{from{opacity:0;transform:translateX(-50%) translateY(-14px) scale(.95)}}
+#bar{position:fixed;left:50%;top:11vh;transform:translateX(-50%);width:min(700px,92vw);background:var(--glass);backdrop-filter:blur(44px) saturate(190%);border-radius:28px;box-shadow:inset 0 1px 0 var(--top),inset 0 0 0 1px var(--edge),0 44px 110px rgba(0,0,0,.55);overflow:hidden;animation:popbar .4s var(--spring)}
+#row{display:flex;align-items:center;gap:13px;padding:0 24px;height:68px;border-bottom:1px solid var(--edge);color:var(--fg2)}
+#row svg{width:19px;height:19px}
+#q{flex:1;height:100%;border:0;outline:0;background:none;color:var(--fg);font-size:19px;font-weight:500;letter-spacing:-.2px;user-select:text}
+#q::placeholder{color:var(--fg3);font-weight:400}
+kbd{border:1px solid var(--edge);border-bottom-width:2px;border-radius:8px;padding:2px 9px;font-size:11px;color:var(--fg2);font-family:inherit;box-shadow:inset 0 1px 0 var(--top)}
+#list{max-height:min(52vh,450px);overflow-y:auto;padding:10px}
+#list.anim .it{animation:rise .38s var(--ease) both;animation-delay:calc(var(--i,0)*28ms)}
+.it{display:flex;align-items:center;gap:13px;height:54px;padding:0 13px;border-radius:16px;cursor:default;transition:background .15s,transform .35s var(--spring)}
+.it.sel{background:var(--sel);box-shadow:inset 0 1px 0 var(--top),inset 0 0 0 1px var(--edge),0 6px 18px rgba(0,0,0,.16)}
+.it:active{transform:scale(.985)}
+.ic{width:34px;height:34px;border-radius:11px;background:var(--hov);display:grid;place-items:center;flex-shrink:0;overflow:hidden;color:var(--fg2);box-shadow:inset 0 0 0 1px var(--edge)}
+.ic img{width:20px;height:20px;border-radius:5px}
+.tx{flex:1;min-width:0}
+.tx b{display:block;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx small{display:block;color:var(--fg2);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.tag{color:var(--fg2);font-size:11px;font-weight:500;border-radius:999px;padding:3px 10px;background:var(--hov);box-shadow:inset 0 0 0 1px var(--edge);white-space:nowrap}
+#hint{display:flex;gap:20px;padding:11px 24px;border-top:1px solid var(--edge);font-size:11.5px;color:var(--fg3)}
+#list::-webkit-scrollbar{width:8px}#list::-webkit-scrollbar-thumb{background:var(--hov);border-radius:8px}
+
+/* real liquid glass over the live page snapshot */
+#snap{filter:brightness(.82) saturate(1.15);transform:none}
+#bar{background:linear-gradient(150deg,rgba(255,255,255,.14),rgba(255,255,255,.04)),rgba(18,18,24,.36);backdrop-filter:blur(1.5px) url(#lgBar) saturate(170%) brightness(1.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.3),inset 1.5px 1.5px 1px -.5px rgba(255,255,255,.7),inset -1px -1px 1px -.5px rgba(255,255,255,.25),0 44px 110px rgba(0,0,0,.5)}
+body.light #bar{background:linear-gradient(150deg,rgba(255,255,255,.4),rgba(255,255,255,.14)),rgba(255,255,255,.3)}
+body.fx-off #bar{backdrop-filter:none;background:var(--solid)}
+
+:root{--barTint:rgba(16,16,26,.32)}body.light{--barTint:rgba(255,255,255,.3)}
+body.fx-full #snap{filter:brightness(.82) saturate(1.1);transform:none;clip-path:none}
+body.fx-full #bar{background:linear-gradient(150deg,rgba(255,255,255,.12),rgba(255,255,255,.04)),linear-gradient(var(--barTint),var(--barTint));backdrop-filter:blur(2px) url(#lgBar) saturate(175%) brightness(1.08);box-shadow:inset 0 1.5px 1px rgba(255,255,255,.8),inset 0 0 0 1px rgba(255,255,255,.22),inset 0 -5px 8px -3px rgba(255,90,190,.5),inset 0 -14px 20px -8px rgba(80,120,255,.4),0 40px 100px rgba(0,0,0,.5)}

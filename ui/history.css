@@ -1,0 +1,24 @@
+.shell1,.shell1 main{height:100%}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.head .sub{margin-bottom:18px}
+#q{width:100%;height:46px;margin:0 0 8px;padding:0 20px;border:0;border-radius:999px;background:var(--field);color:var(--fg);font-size:15px;outline:none;box-shadow:inset 0 1px 3px rgba(0,0,0,.18),inset 0 0 0 1px var(--edge);transition:box-shadow .2s,transform .45s var(--spring)}
+#q::placeholder{color:var(--fg3)}
+#q:focus{box-shadow:inset 0 1px 3px rgba(0,0,0,.18),inset 0 0 0 1.5px var(--fg2);transform:scale(1.01)}
+.day{margin:24px 8px 10px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3)}
+.hrow{display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--edge);cursor:pointer;animation:rise .4s var(--ease) both;animation-delay:calc(var(--i,0)*25ms);transition:background .2s}
+.hrow:last-child{border:0}
+.hrow:hover{background:rgba(128,128,150,.09)}
+.hrow:active{background:rgba(128,128,150,.15)}
+.fav{width:30px;height:30px;border-radius:9px;overflow:hidden;display:grid;place-items:center;flex-shrink:0;background:var(--field)}
+.fav img{width:20px;height:20px;border-radius:5px}
+.letter{width:100%;height:100%;display:grid;place-items:center;font-size:13px;font-weight:700;color:#fff}
+.tx{flex:1;min-width:0}
+.tx b{display:block;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx small{display:block;color:var(--fg2);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.time{color:var(--fg3);font-size:12px;font-variant-numeric:tabular-nums;flex-shrink:0}
+.del{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;border:0;background:none;color:var(--fg2);cursor:pointer;opacity:0;transform:scale(.7);transition:opacity .2s,transform .45s var(--spring),background .2s,color .2s;flex-shrink:0}
+.hrow:hover .del{opacity:1;transform:none}
+.del:hover{background:var(--field);color:#ff6b6b}
+.del:active{transform:scale(.85)}
+.del svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.empty{padding:70px 20px;text-align:center;color:var(--fg3);font-size:14px}

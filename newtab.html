@@ -1,0 +1,49 @@
+<!doctype html><meta charset=utf-8><title>New Tab</title>
+<style>
+@font-face{font-family:'Inter';font-weight:100 900;src:url('ui/fonts/inter.woff2') format('woff2')}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:#050505;color:#fff;font-family:'Inter','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif}
+canvas,video{position:fixed;inset:0;width:100%;height:100%}
+video{object-fit:cover;display:none}
+#veil{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,.5),rgba(0,0,0,.12) 75%)}
+.w{position:fixed;left:50%;top:50%;width:min(600px,86vw);transform:translate(-50%,-52%);text-align:center;animation:enter .9s cubic-bezier(.22,.61,.36,1) both}
+.logo{width:88px;height:88px;margin:0 auto 28px;display:block;filter:drop-shadow(0 14px 30px rgba(0,0,0,.55))}
+input{width:100%;padding:17px 26px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.13);color:#fff;font:500 16px 'Inter',system-ui,sans-serif;outline:none;transition:.35s cubic-bezier(.34,1.56,.64,1);box-shadow:0 14px 40px rgba(0,0,0,.35)}
+input::placeholder{color:rgba(255,255,255,.62);font-weight:400}
+input:focus{border-color:rgba(255,255,255,.6);background:rgba(255,255,255,.2);transform:scale(1.025)}
+@keyframes enter{from{opacity:0;transform:translate(-50%,-47%) scale(.97);filter:blur(10px)}}
+</style>
+<canvas id=c></canvas><video id=v muted loop autoplay playsinline></video><div id=veil></div>
+<div class=w><img class=logo src="icon.png" alt=""><input id=q autofocus placeholder="Search or enter address" autocomplete=off spellcheck=false></div>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('c'),ctx=cv.getContext('2d');let W,H;
+function size(){W=innerWidth;H=innerHeight;cv.width=W;cv.height=H}
+addEventListener('resize',size);size();
+$('q').onkeydown=e=>{if(e.key!=='Enter')return;const s=$('q').value.trim();if(s)location.href='https://orca.invalid/search?q='+encodeURIComponent(s)};
+function waves(t){
+  ctx.fillStyle='#040404';ctx.fillRect(0,0,W,H);
+  const cols=[[14,14,15],[24,24,26],[38,38,41],[58,58,62],[88,88,94],[132,132,139],[190,190,196]],dg=Math.hypot(W,H),m=v=>Math.min(255,v)|0;
+  ctx.save();ctx.translate(W/2,H/2);ctx.rotate(.52);
+  cols.forEach((c,k)=>{
+    const off=(k-2.6)*dg*.15,amp=dg*(.03+k*.004),fr=6+k*.35;
+    ctx.beginPath();ctx.moveTo(-dg,off+dg*2);
+    for(let x=-dg;x<=dg;x+=22)ctx.lineTo(x,off+Math.sin(x/dg*fr+t*.45+k*.7)*amp+Math.sin(x/dg*fr*2.3-t*.3+k)*amp*.25);
+    ctx.lineTo(dg,off+dg*2);ctx.closePath();
+    const g=ctx.createLinearGradient(0,off-amp,0,off+dg*.28);
+    g.addColorStop(0,`rgb(${c[0]*.55|0},${c[1]*.55|0},${c[2]*.55|0})`);g.addColorStop(.35,`rgb(${c[0]},${c[1]},${c[2]})`);
+    g.addColorStop(1,`rgb(${m(c[0]*1.25)},${m(c[1]*1.25)},${m(c[2]*1.25)})`);
+    ctx.fillStyle=g;ctx.fill();ctx.strokeStyle='rgba(255,255,255,'+(.1+k*.03)+')';ctx.lineWidth=1.4;ctx.stroke();
+  });
+  ctx.restore();
+}
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let last=0;function loop(now){if(!reduce)requestAnimationFrame(loop);if(now-last<33)return;last=now;waves(now/1000)}
+(async()=>{
+  try{const r=window.orcaNewtab&&await orcaNewtab.get();
+    if(r&&r.bg==='custom'&&r.img){cv.style.display='none';document.body.style.background=`url(${r.img}) center/cover no-repeat`;return}
+    if(r&&r.bg==='video'&&r.video){cv.style.display='none';const v=$('v');v.src=r.video;v.style.display='block';v.play().catch(()=>{});return}
+  }catch{}
+  requestAnimationFrame(loop);
+})();
+</script>

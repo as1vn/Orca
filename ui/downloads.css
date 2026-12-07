@@ -1,0 +1,12 @@
+.dl{display:flex;align-items:center;gap:14px;padding:14px 20px;border-bottom:1px solid var(--edge);animation:rise .4s var(--ease) both}
+.dl:last-child{border:0}
+.dl .fi{width:40px;height:40px;border-radius:12px;background:var(--field);display:grid;place-items:center;font-size:20px;flex-shrink:0}
+.dl .tx{flex:1;min-width:0}
+.dl .tx b{display:block;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl .tx small{display:block;color:var(--fg2);font-size:12px;margin-top:3px}
+.bar{height:5px;border-radius:5px;background:var(--field);margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#7c8bff,#5ee0c8);transition:width .3s var(--smooth)}
+.ab{width:32px;height:32px;border-radius:50%;border:0;background:none;color:var(--fg2);cursor:pointer;display:grid;place-items:center;transition:background .2s,transform .4s var(--spring),color .2s;flex-shrink:0}
+.ab:hover{background:var(--field);color:var(--fg)}.ab:active{transform:scale(.85)}
+.ab svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.dl.gone .tx b{text-decoration:line-through;opacity:.6}

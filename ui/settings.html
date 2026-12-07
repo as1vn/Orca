@@ -1,0 +1,129 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+<title>Settings</title>
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="colorpicker.css">
+</head>
+<body>
+<div class="shell">
+<nav>
+  <div class="brand"><img src="../icon.png" alt="">Orca</div>
+  <button data-s="appearance" class="on">Appearance</button>
+  <button data-s="browsing">Browsing</button>
+  <button data-s="privacy">Privacy</button>
+  <button data-s="shortcuts">Shortcuts</button>
+  <button data-s="about">About</button>
+</nav>
+<main>
+<section id="appearance" class="on">
+  <h1>Appearance</h1><p class="sub">Make Orca feel like yours.</p>
+  <div class="card">
+    <div class="row"><div><b>Theme</b><small>Follow Windows or pick one.</small></div>
+      <div class="seg" data-key="theme"><button data-v="system">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+    <div class="row"><div><b>Compact mode</b><small>Tuck the sidebar away. Move your mouse to the left edge to peek. Ctrl+B toggles it too.</small></div>
+      <label class="sw"><input type="checkbox" data-key="autoHideSidebar"><i></i></label></div>
+    <div class="row"><div><b>App color</b><small>Overrides every pod’s color. Reset to let each pod use its own.</small></div>
+      <div class="colorctl"><button class="swatch" id="appSwatch" title="Pick a color"></button><button class="btn" id="appReset">Reset</button></div></div>
+    <div class="row picker hidden" id="appPickerRow"><div id="appPicker"></div></div>
+    <div class="row"><div><b>Sidebar width</b><small>How wide the sidebar sits.</small></div>
+      <div class="rng"><input type="range" min="220" max="360" step="10" data-key="sidebarWidth"><span id="o-sidebarWidth"></span></div></div>
+    <div class="row"><div><b>Compact tabs</b><small>Tighter rows so more tabs fit.</small></div>
+      <label class="sw"><input type="checkbox" data-key="compactTabs"><i></i></label></div>
+    <div class="row"><div><b>Address bar</b><small>Sidebar keeps the URL pill at the top of the sidebar. Island floats it at the top of the window and opens when you hover the top edge.</small></div>
+      <div class="seg" data-key="urlStyle"><button data-v="sidebar">Sidebar</button><button data-v="island">Island</button></div></div>
+    <div class="row"><div><b>Visual effects</b><small>Liquid glass refracts light and follows your cursor. Balanced is lighter, Off is the fastest.</small></div>
+      <div class="seg" data-key="effects"><button data-v="full">Liquid glass</button><button data-v="balanced">Balanced</button><button data-v="off">Off</button></div></div>
+    <div class="row"><div><b>Ocean Glass</b><small>Apple-style liquid glass on buttons, tabs and controls. Turn it off for flat controls.</small></div><label class="sw"><input type="checkbox" data-key="oceanGlass"><i></i></label></div>
+    <div class="row"><div><b>Hide window buttons</b><small>Show minimize, maximize and close only when you hover the top edge. With Compact mode on, pages fill the whole window.</small></div>
+      <label class="sw"><input type="checkbox" data-key="hideControls"><i></i></label></div>
+    <div class="row"><div><b>Always show close buttons</b><small>Otherwise they appear on hover.</small></div>
+      <label class="sw"><input type="checkbox" data-key="alwaysShowClose"><i></i></label></div>
+  </div>
+  <div class="card">
+    <div class="row col"><div><b>App icon</b><small>Changes the window and taskbar icon. The icon on your desktop shortcut is set by Windows when you install.</small></div>
+      <div class="icons" id="iconGrid"></div></div>
+    <div class="row"><div><b>New tab background</b><small>Waves, your own picture, or a looping video (try a free orca clip from Pexels or Pixabay).</small></div>
+      <div class="colorctl"><div class="seg" data-key="newtabBg"><button data-v="waves">Waves</button><button data-v="custom">Image</button><button data-v="video">Video</button></div><button class="btn" id="pickNewtab">Choose…</button></div></div>
+  </div>
+</section>
+
+<section id="browsing">
+  <h1>Browsing</h1><p class="sub">Search, tabs and startup.</p>
+  <div class="card">
+    <div class="row"><div><b>Search engine</b><small>Used when you type something that isn’t a web address.</small></div>
+      <select data-key="searchEngine"><option value="google">Google</option><option value="duckduckgo">DuckDuckGo</option><option value="bing">Bing</option><option value="brave">Brave Search</option><option value="ecosia">Ecosia</option><option value="startpage">Startpage</option></select></div>
+    <div class="row"><div><b>Auto-archive tabs</b><small>Idle tabs move to the Archive. Pinned tabs and favourites are never archived.</small></div>
+      <select data-key="archiveHours" data-num><option value="0">Never</option><option value="1">After 1 hour</option><option value="6">After 6 hours</option><option value="12">After 12 hours</option><option value="24">After 1 day</option><option value="72">After 3 days</option><option value="168">After 7 days</option></select></div>
+    <div class="row"><div><b>Sleep inactive tabs</b><small>Frees memory by unloading background tabs you haven't touched for a while. They reload when you come back. Tabs playing audio never sleep.</small></div>
+      <select data-key="sleepMinutes" data-num><option value="0">Never</option><option value="5">After 5 minutes</option><option value="10">After 10 minutes</option><option value="30">After 30 minutes</option><option value="60">After 1 hour</option></select></div>
+    <div class="row"><div><b>Dive blocklist</b><small>Sites blocked while you are in a dive (comma-separated). Empty uses the default list.</small></div><input type="text" class="txt" data-key="diveBlock" placeholder="tiktok.com, instagram.com…" spellcheck="false"></div>
+    <div class="row"><div><b>Default browser</b><small>Open Windows settings to make Orca your default browser.</small></div><button class="btn" id="defBrowser">Make default</button></div>
+    <div class="row"><div><b>Restore tabs on startup</b><small>Pinned tabs and favourites always come back.</small></div>
+      <label class="sw"><input type="checkbox" data-key="restoreTabs"><i></i></label></div>
+  </div>
+</section>
+
+<section id="privacy">
+  <h1>Privacy</h1><p class="sub">Clean up what Orca keeps on this device.</p>
+  <div class="card">
+    <div class="row"><div><b>Orca Blocker</b><small id="adTxt">Loading…</small></div><div class="seg" data-key="adblock"><button data-v="off">Off</button><button data-v="standard">Standard</button><button data-v="strict">Strict</button></div></div>
+    <div class="row"><div><b>Cache</b><small>Cached images and files from sites.</small></div><button class="btn" data-clear="cache">Clear</button></div>
+    <div class="row"><div><b>Cookies &amp; site data</b><small>Signs you out of sites.</small></div><button class="btn danger" data-clear="cookies">Clear</button></div>
+    <div class="row"><div><b>Browsing history</b><small>Clears the history of the pod you’re in. Other pods keep theirs.</small></div><button class="btn" data-clear="history">Clear</button></div>
+    <div class="row"><div><b>Archive</b><small>Removes every archived tab.</small></div><button class="btn" data-clear="archive">Clear</button></div>
+  </div>
+  <p class="note">Sites must ask before using your camera, microphone or notifications. Location is always blocked. Each pod with separate logins keeps its own cookies.</p>
+  <div class="card"><div class="row"><div><b>Saved site permissions</b><small>Choices you saved when a site asked for your camera, microphone or notifications.</small></div><button class="btn" id="permsClear">Reset all</button></div><div id="permList"></div></div>
+</section>
+
+<section id="shortcuts">
+  <h1>Shortcuts</h1><p class="sub">Keep your hands on the keyboard.</p>
+  <div class="card keys">
+    <div class="row"><span>New tab</span><kbd>Ctrl</kbd><kbd>T</kbd></div>
+    <div class="row"><span>Close tab</span><kbd>Ctrl</kbd><kbd>W</kbd></div>
+    <div class="row"><span>Reopen closed tab</span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd></div>
+    <div class="row"><span>Command bar</span><kbd>Ctrl</kbd><kbd>K</kbd></div>
+    <div class="row"><span>Edit address</span><kbd>Ctrl</kbd><kbd>L</kbd></div>
+    <div class="row"><span>Find in page</span><kbd>Ctrl</kbd><kbd>F</kbd></div>
+    <div class="row"><span>Downloads</span><kbd>Ctrl</kbd><kbd>J</kbd></div>
+    <div class="row"><span>Bookmark this page</span><kbd>Ctrl</kbd><kbd>D</kbd></div>
+    <div class="row"><span>Bookmarks</span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>O</kbd></div>
+    <div class="row"><span>Print</span><kbd>Ctrl</kbd><kbd>P</kbd></div>
+    <div class="row"><span>Reader mode</span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>R</kbd></div>
+    <div class="row"><span>Picture in picture</span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>P</kbd></div>
+    <div class="row"><span>Full screen</span><kbd>F11</kbd></div>
+    <div class="row"><span>Glance at a link</span><kbd>Alt</kbd><kbd>Click</kbd></div>
+    <div class="row"><span>Toggle sidebar</span><kbd>Ctrl</kbd><kbd>B</kbd></div>
+    <div class="row"><span>Split view</span><kbd>Ctrl</kbd><kbd>\</kbd></div>
+    <div class="row"><span>Next / previous tab</span><kbd>Ctrl</kbd><kbd>Tab</kbd></div>
+    <div class="row"><span>Switch pod</span><kbd>Ctrl</kbd><kbd>1–9</kbd></div>
+    <div class="row"><span>Reload</span><kbd>Ctrl</kbd><kbd>R</kbd></div>
+    <div class="row"><span>Back / forward</span><kbd>Alt</kbd><kbd>← →</kbd></div>
+    <div class="row"><span>Zoom in / out / reset</span><kbd>Ctrl</kbd><kbd>+ − 0</kbd></div>
+    <div class="row"><span>Settings</span><kbd>Ctrl</kbd><kbd>,</kbd></div>
+    <div class="row"><span>Developer tools</span><kbd>F12</kbd></div>
+  </div>
+</section>
+
+<section id="about">
+  <h1>About</h1><p class="sub">A calmer way to browse.</p>
+  <div class="card about">
+    <img src="../icon.png" alt=""><div><b>Orca</b><small id="v-app"></small></div>
+  </div>
+  <div class="card">
+    <div class="row"><span>Chromium</span><code id="v-chrome"></code></div>
+    <div class="row"><span>Electron</span><code id="v-electron"></code></div>
+    <div class="row"><span>Node</span><code id="v-node"></code></div>
+  </div>
+  <div class="card"><div class="row"><div><b>Updates</b><small id="updTxt">Click “Check for updates” to look for a new version.</small></div><div class="colorctl"><button class="btn hidden" id="updInstall">Restart to update</button><button class="btn" id="updCheck">Check for updates</button></div></div></div>
+  <button class="btn danger" data-clear="reset">Reset all settings</button>
+</section>
+</main>
+</div>
+<script src="colorpicker.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

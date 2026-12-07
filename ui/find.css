@@ -1,0 +1,8 @@
+@keyframes popf{from{opacity:0;transform:translateY(-10px) scale(.94)}}
+#box{position:fixed;inset:6px 8px auto 8px;height:50px;display:flex;align-items:center;gap:5px;padding:0 8px 0 18px;border-radius:999px;background:var(--glass);backdrop-filter:blur(36px) saturate(190%);box-shadow:inset 0 1px 0 var(--top),inset 0 0 0 1px var(--edge),0 18px 44px rgba(0,0,0,.45);animation:popf .38s var(--spring);color:var(--fg2)}
+#q{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;color:var(--fg);font-size:14px;font-weight:500;user-select:text}
+#q::placeholder{color:var(--fg3);font-weight:400}
+#cnt{font-size:12px;min-width:58px;text-align:right;font-variant-numeric:tabular-nums}
+.b{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--fg2);transition:background .2s,transform .4s var(--spring)}
+.b:hover{background:var(--hov);color:var(--fg)}
+.b:active{transform:scale(.82)}

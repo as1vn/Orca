@@ -1,0 +1,92 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'">
+<title>Orca</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="colorpicker.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<filter id="lgSide" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+<feImage id="mapSide" href="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="map"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="36" xChannelSelector="R" yChannelSelector="G" result="dr"/>
+<feColorMatrix in="dr" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="40" xChannelSelector="R" yChannelSelector="G" result="dg"/>
+<feColorMatrix in="dg" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="44" xChannelSelector="R" yChannelSelector="G" result="db"/>
+<feColorMatrix in="db" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b"/>
+<feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen"/></filter>
+<filter id="lgDock" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+<feImage id="mapDock" href="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="map"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="26" xChannelSelector="R" yChannelSelector="G" result="dr"/>
+<feColorMatrix in="dr" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="30" xChannelSelector="R" yChannelSelector="G" result="dg"/>
+<feColorMatrix in="dg" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="34" xChannelSelector="R" yChannelSelector="G" result="db"/>
+<feColorMatrix in="db" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b"/>
+<feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen"/></filter>
+<filter id="lgPill" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+<feImage id="mapPill" href="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="map"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="28" xChannelSelector="R" yChannelSelector="G" result="dr"/>
+<feColorMatrix in="dr" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="32" xChannelSelector="R" yChannelSelector="G" result="dg"/>
+<feColorMatrix in="dg" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="36" xChannelSelector="R" yChannelSelector="G" result="db"/>
+<feColorMatrix in="db" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b"/>
+<feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen"/></filter>
+</defs></svg>
+<div id="bg"></div>
+<div id="snap"></div>
+<div id="frames"></div>
+<div id="topdrag"></div>
+<button id="showSide" class="hidden ib" title="Dock sidebar (Ctrl+B)"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
+<aside id="sidebar">
+  <div class="navrow">
+    <button id="back" class="ib" title="Back (Alt+←)"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <button id="fwd" class="ib" title="Forward (Alt+→)"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    <button id="reload" class="ib" title="Reload (Ctrl+R)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
+    <span class="sp"></span>
+    <button id="menu" class="ib" title="Menu"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
+    <button id="hide" class="ib" title="Auto-hide sidebar (Ctrl+B)"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
+  </div>
+  <div id="urlpill" role="button" title="Search or enter address (Ctrl+L)">
+    <span id="lock"></span><span id="urltext"></span>
+    <span id="shield" class="hidden" role="button" title="Orca Blocker · click to pause on this site"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg><b id="shieldN"></b></span>
+    <span id="starurl" role="button" title="Bookmark this page (Ctrl+D)"><svg viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4L12 16.2 7.2 19l1-5.4-4-3.8 5.4-.7z"/></svg></span>
+    <span id="readerurl" role="button" title="Reader mode (Ctrl+Alt+R)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 11h16M4 16h10"/></svg></span>
+    <span id="copyurl" role="button" title="Copy link"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></span>
+    <div id="progress"></div>
+  </div>
+  <div id="favs"></div>
+  <div id="podrow"><div id="spaceName"></div></div>
+  <div class="sec hidden" id="pinHead"><span>Pinned</span></div>
+  <div id="pinned"></div>
+  <div id="splitbar" class="hidden"><span>Split view</span><button id="swap">Swap</button><button id="exitsplit">Exit</button></div>
+  <div id="divebar" class="hidden"><span id="diveTxt"></span><button id="diveEnd">End</button></div>
+  <div class="divrow"><i></i><button id="clearBtn" title="Archive all unpinned tabs">Clear</button></div>
+  <button id="newtab"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New Tab</button>
+  <div id="tabs"></div>
+  <details id="archive"><summary id="archiveSum">Archive</summary><div id="archiveList"></div></details>
+  <div id="foot" class="hidden">
+    <span class="fbtns"><button id="dl" class="ib" title="Downloads (Ctrl+J)"><svg viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4M5 19h14"/></svg></button><button id="bm" class="ib" title="Bookmarks (Ctrl+Shift+O)"><svg viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg></button><button id="hist" class="ib" title="History (Ctrl+H)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></button><button id="gear" class="ib" title="Settings (Ctrl+,)"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button></span>
+  </div>
+  <div id="dock"><div id="spaces"></div></div>
+  <div id="toast"></div>
+  <div id="spacePanel" class="hidden">
+    <div id="spTitle"></div>
+    <input id="spName" placeholder="Pod name" maxlength="24" spellcheck="false" autocomplete="off">
+    <div id="spIconRow"><input id="spIcon" maxlength="4" placeholder="🙂" spellcheck="false" autocomplete="off"><div id="spIcons"></div></div>
+    <label id="spSepRow"><input type="checkbox" id="spSep"><span>Separate logins<small>This pod keeps its own cookies and sign-ins</small></span></label>
+    <div id="spPresets"></div>
+    <div id="spPicker"></div>
+    <div class="sp-actions"><button id="spCancel">Cancel</button><button id="spSave">Save</button></div>
+  </div>
+</aside>
+<script src="colorpicker.js"></script>
+<script src="lens.js"></script>
+<script src="lens.js"></script>
+<script src="renderer.js"></script>
+</body>
+</html>

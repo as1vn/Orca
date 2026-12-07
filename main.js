@@ -1,0 +1,1915 @@
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, clipboard, nativeTheme, session, dialog, screen, nativeImage } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const { pathToFileURL } = require('url');
+
+const TOP_BASE = 36, GAP = 8, SGAP = 14;
+const TOPY = () => (settings.hideControls ? 0 : TOP_BASE);
+const NEWTAB = pathToFileURL(path.join(__dirname, 'newtab.html')).href;
+const SETTINGS_URL = pathToFileURL(path.join(__dirname, 'ui', 'settings.html')).href;
+const HISTORY_URL = pathToFileURL(path.join(__dirname, 'ui', 'history.html')).href;
+const APPDATA = app.getPath('appData');
+const DATA_DIR = path.join(APPDATA, 'Orca');
+app.setPath('userData', DATA_DIR);
+const STATE_FILE = path.join(DATA_DIR, 'orca-state.json');
+const SETTINGS_FILE = path.join(DATA_DIR, 'orca-settings.json');
+const LEGACY = f => path.join(APPDATA, 'nook', f);
+const ICON_NAMES = ['orca', 'fin', 'midnight', 'chrome', 'light', 'ocean'];
+// icons live outside the asar (asarUnpack) so Windows itself can read them
+function iconFile() {
+  const p = path.join(__dirname, 'icons', (ICON_NAMES.includes(settings.appIcon) ? settings.appIcon : 'orca') + (process.platform === 'win32' ? '.ico' : '.png'));
+  const u = p.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+  return fs.existsSync(u) ? u : p;
+}
+function resolveIcon() {
+  if (settings.appIcon === 'custom' && settings.customIcon && fs.existsSync(settings.customIcon)) {
+    const i = nativeImage.createFromPath(settings.customIcon);
+    if (!i.isEmpty()) return i;
+  }
+  return iconFile();
+}
+function dataUrl(file, w) {
+  try { if (file && fs.existsSync(file)) return nativeImage.createFromPath(file).resize({ width: w }).toDataURL(); } catch {}
+  return '';
+}
+const PRESETS = ['#6d5dfc', '#0f9b8e', '#f2709c', '#2193b0', '#7a7a8c', '#f7971e', '#e5484d', '#30a46c', '#4a4a55'];
+const HEX = /^#[0-9a-f]{6}$/i;
+const ENGINES = {
+  google: 'https://www.google.com/search?q=', duckduckgo: 'https://duckduckgo.com/?q=', bing: 'https://www.bing.com/search?q=',
+  brave: 'https://search.brave.com/search?q=', ecosia: 'https://www.ecosia.org/search?q=', startpage: 'https://www.startpage.com/do/search?q=',
+};
+const DEFAULTS = { theme: 'system', sidebarWidth: 270, compactTabs: false, alwaysShowClose: false, autoHideSidebar: false, appColor: '', searchEngine: 'google', archiveHours: 12, restoreTabs: true, appIcon: 'orca', customIcon: '', newtabBg: 'waves', newtabImage: '', effects: 'full', hideControls: true };
+const uid = () => crypto.randomUUID();
+const isInternal = u => u === NEWTAB || /\/ui\/(settings|history|downloads|bookmarks|orcword)\.html/.test(u || '');
+
+app.setAppUserModelId('app.orca.browser');
+if (!app.requestSingleInstanceLock()) app.quit();
+Menu.setApplicationMenu(null);
+
+let win, sideW = 0, tween, fsTab = null;
+let peek = null, peekOpen = false, peekHideT = null, peekLeaveT = null;
+let settings = { ...DEFAULTS };
+// tab.kind: 'tab' | 'pinned' (per space) | 'fav' (global). pinned/fav tabs remember pinUrl.
+let S = { spaces: [], tabs: [], archive: [], activeSpace: null, activeTab: null, split: null, splitRatio: 0.5, bounds: null, maximized: false, history: [] };
+const views = new Map();
+const closedStack = [];
+
+// ---------- state ----------
+function load() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const rd = (f, legacy) => { for (const p of [f, legacy]) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch {} } return {}; };
+  S = { ...S, ...rd(STATE_FILE, LEGACY('nook-state.json')) };
+  const savedSettings = rd(SETTINGS_FILE, LEGACY('nook-settings.json'));
+  settings = { ...DEFAULTS, ...savedSettings };
+  if (settings.newtabBg === 'ocean') settings.newtabBg = 'waves';
+  if (!savedSettings.v || savedSettings.v < 4) settings.effects = 'full';
+  settings.v = 4;
+  if (!savedSettings.perfV && require('os').totalmem() <= 6 * 1024 ** 3) { settings.effects = 'off'; settings.oceanGlass = false; settings.sleepMinutes = 5; }
+  settings.perfV = 1;
+  if (!Array.isArray(S.history)) S.history = [];
+  if (!S.spaces.length) { const id = uid(); S.spaces = [{ id, name: 'Personal', icon: '', color: PRESETS[8] }]; S.activeSpace = id; }
+  S.spaces.forEach((s, i) => { if (typeof s.color !== 'string' || !HEX.test(s.color)) s.color = PRESETS[(typeof s.color === 'number' ? s.color : i) % PRESETS.length]; });
+  if (!S.spaces.find(s => s.id === S.activeSpace)) S.activeSpace = S.spaces[0].id;
+  if (!settings.restoreTabs) S.tabs = S.tabs.filter(t => t.kind !== 'tab');
+  S.split = null;
+}
+let saveT, setSaveT;
+function save() { clearTimeout(saveT); saveT = setTimeout(() => fs.writeFile(STATE_FILE, JSON.stringify(S), () => {}), 300); }
+function saveSettings() { clearTimeout(setSaveT); setSaveT = setTimeout(() => fs.writeFile(SETTINGS_FILE, JSON.stringify(settings), () => {}), 250); }
+function uis() {
+  const a = [];
+  if (win && !win.isDestroyed()) a.push(win.webContents);
+  if (peek && !peek.webContents.isDestroyed()) a.push(peek.webContents);
+  return a;
+}
+const activeUI = () => (peekOpen && peek && !peek.webContents.isDestroyed() ? peek.webContents : win.webContents);
+let pushT = null;
+function push() { if (pushT) return; pushT = setTimeout(() => { pushT = null; doPush(); }, 30); }
+function doPush() {
+  if (!win || win.isDestroyed()) return;
+  const live = {};
+  for (const [id, v] of views) {
+    const wc = v.webContents;
+    if (wc.isDestroyed()) continue;
+    live[id] = { loading: wc.isLoading(), canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward(), audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted() };
+  }
+  const payload = { ...S, history: undefined, perms: undefined, bookmarks: undefined, downloads: undefined, sidebar: !settings.autoHideSidebar, ...extraState(), live, settings };
+  uis().forEach(w => w.send('state', payload));
+  save();
+}
+
+function toast(msg) { uis().forEach(w => w.send('toast', msg)); }
+function addHistory(url, title, space) {
+  if (!/^https?:/i.test(url)) return;
+  S.history = S.history.filter(h => !(h.url === url && h.space === space));
+  S.history.unshift({ url, title: title || url, at: Date.now(), space });
+  S.history = S.history.slice(0, 400);
+}
+
+// ---------- helpers ----------
+function normalize(s) {
+  s = (s || '').trim();
+  const om = /^orca:\/\/(settings|history|downloads|bookmarks|orcword)\/?$/i.exec(s);
+  if (om) return pathToFileURL(path.join(__dirname, 'ui', om[1].toLowerCase() + '.html')).href;
+  if (!s) return NEWTAB;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || s.startsWith('file:')) return s;
+  if (/^localhost(:\d+)?(\/|$)/.test(s)) return 'http://' + s;
+  if (/^[^\s]+\.[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(s)) return 'https://' + s;
+  return (ENGINES[settings.searchEngine] || ENGINES.google) + encodeURIComponent(s);
+}
+const findTab = id => S.tabs.find(t => t.id === id);
+const visibleIds = () => !S.activeTab ? [] : (S.split && S.split.includes(S.activeTab) ? S.split : [S.activeTab]);
+const activeWC = () => { const v = views.get(S.activeTab); return v && !v.webContents.isDestroyed() ? v.webContents : null; };
+const spaceTabs = () => S.tabs.filter(t => t.spaceId === S.activeSpace);
+
+function errorPage(url, desc) {
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let host = url; try { host = new URL(url).hostname || url; } catch {}
+  return `<!doctype html><meta charset=utf-8><title>Can’t reach this page</title><style>
+:root{color-scheme:dark light;--bg:#0f0f14;--fg:#f4f4f7}@media(prefers-color-scheme:light){:root{--bg:#f6f6f9;--fg:#17171c}}
+body{margin:0;height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font-family:"Segoe UI",system-ui,sans-serif}
+.b{max-width:460px;padding:24px}h1{font-weight:600;font-size:26px;margin:0 0 10px}p{opacity:.7;line-height:1.5}
+code{display:inline-block;margin:6px 0 22px;padding:3px 9px;border-radius:7px;background:rgba(128,128,128,.18);font-size:12px}
+a{display:inline-block;padding:10px 20px;border-radius:10px;background:var(--fg);color:var(--bg);text-decoration:none;font-weight:600}</style>
+<div class=b><h1>Can’t reach this page</h1><p><b>${esc(host)}</b> didn’t respond. Check your connection or the address.</p><code>${esc(desc)}</code><br><a href="${esc(url)}">Try again</a></div>`;
+}
+
+// ---------- page views ----------
+function ensureView(tab) {
+  if (views.has(tab.id)) return views.get(tab.id);
+  const part = partitionFor(tab);
+  const view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'page-preload.js'), sandbox: true, contextIsolation: true, ...(part ? { partition: part } : {}) } });
+  if (part) setupSession(session.fromPartition(part));
+  try { view.setBorderRadius(10); } catch {}
+  const wc = view.webContents;
+  wc.setUserAgent(wc.getUserAgent().replace(/\sElectron\/\S+/, '').replace(/\sorca\/\S+/i, ''));
+  wc.setWindowOpenHandler(({ url, features, disposition }) => {
+    // real popups (Google / Microsoft sign-in) keep window.opener; normal links become tabs
+    if (disposition === 'new-window' && features) return { action: 'allow', overrideBrowserWindowOptions: { parent: win, width: 520, height: 720, autoHideMenuBar: true, backgroundColor: '#ffffff', icon: resolveIcon(), webPreferences: { preload: path.join(__dirname, 'page-preload.js'), sandbox: true, contextIsolation: true } } };
+    newTab(url, { spaceId: tab.spaceId }); return { action: 'deny' };
+  });
+  wc.on('did-create-window', (w2, dd) => { try { w2.webContents.setUserAgent(/^https:\/\/accounts\.(google|youtube)\.com\//.test((dd && dd.url) || '') ? FF_UA : wc.getUserAgent()); } catch {} });
+  wc.on('will-navigate', (e, url) => {
+    if (url.startsWith('https://orca.invalid/search')) {
+      e.preventDefault();
+      wc.loadURL(normalize(new URL(url).searchParams.get('q') || '')).catch(() => {});
+    }
+  });
+  wc.on('page-title-updated', (_, title) => { tab.title = title; const h = S.history.find(x => x.url === tab.url); if (h) h.title = title; push(); });
+  wc.on('page-favicon-updated', (_, f) => { tab.favicon = f[0]; const h = S.history.find(x => x.url === tab.url); if (h) h.favicon = f[0]; push(); });
+  wc.on('did-navigate', (_, url) => { if (!url.startsWith('data:')) { tab.url = url; addHistory(url, '', tab.spaceId); push(); } });
+  wc.on('did-navigate-in-page', (_, url, isMain) => { if (isMain) { tab.url = url; push(); } });
+  wc.on('did-start-loading', push);
+  wc.on('did-stop-loading', push);
+  wc.on('audio-state-changed', push);
+  wc.on('focus', () => {
+    if (S.split && S.split.includes(tab.id) && S.activeTab !== tab.id) { S.activeTab = tab.id; tab.lastActive = Date.now(); layout(); push(); }
+  });
+  wc.on('did-fail-load', (_, code, desc, url, isMain) => {
+    if (!isMain || code === -3 || url.startsWith('data:')) return;
+    tab.url = url;
+    wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(errorPage(url, desc))).catch(() => {});
+  });
+  wc.on('enter-html-full-screen', () => { fsTab = tab.id; win.setFullScreen(true); layout(); });
+  wc.on('leave-html-full-screen', () => { fsTab = null; win.setFullScreen(false); layout(); });
+  attachShortcuts(wc);
+  pageExtras(wc, tab);
+  win.contentView.addChildView(view);
+  view.setVisible(false);
+  views.set(tab.id, view);
+  raiseChrome();
+  wc.loadURL(tab.url || NEWTAB).catch(() => {});
+  return view;
+}
+function destroyView(id) {
+  const v = views.get(id);
+  if (!v) return;
+  if (fsTab === id) fsTab = null;
+  try { win.contentView.removeChildView(v); } catch {}
+  if (!v.webContents.isDestroyed()) v.webContents.close();
+  views.delete(id);
+}
+function layout() {
+  if (!win || win.isDestroyed()) return;
+  const [W, H] = win.getContentSize();
+  if (fsTab && views.has(fsTab)) {
+    for (const [id, v] of views) v.setVisible(id === fsTab);
+    views.get(fsTab).setBounds({ x: 0, y: 0, width: W, height: H });
+    win.webContents.send('frames', []);
+    return;
+  }
+  const immersive = settings.autoHideSidebar, rad = immersive ? 0 : 10;
+  const x = immersive ? 0 : Math.max(sideW, GAP), w = immersive ? W : W - x - GAP;
+  const y = immersive ? 0 : (settings.hideControls ? GAP : TOP_BASE), h = immersive ? H : H - y - GAP;
+  const vis = visibleIds(), rects = [];
+  for (const [id, v] of views) {
+    if (v.webContents.isDestroyed()) { setImmediate(() => closeTab(id)); continue; }
+    const i = vis.indexOf(id);
+    if (i < 0) { v.setVisible(false); continue; }
+    let r;
+    if (vis.length === 1) r = { x, y, width: w, height: h };
+    else {
+      const gw = w - SGAP, left = Math.round(gw * (S.splitRatio || 0.5));
+      r = i === 0 ? { x, y, width: left, height: h } : { x: x + left + SGAP, y, width: gw - left, height: h };
+    }
+    v.setVisible(true); v.setBounds(r);
+    if (v.__rad !== rad) { try { v.setBorderRadius(rad); } catch {} v.__rad = rad; }
+    rects.push({ ...r, id, active: id === S.activeTab });
+  }
+  rects.sort((a, b) => a.x - b.x);
+  win.webContents.send('frames', rects);
+}
+
+// ---------- sidebar: docked or auto-hide (peek) ----------
+function syncSidebar() {
+  const to = settings.autoHideSidebar ? 0 : settings.sidebarWidth, from = sideW, t0 = Date.now(), D = 170;
+  clearInterval(tween);
+  if (from === to) { layout(); push(); return; }
+  tween = setInterval(() => {
+    const p = Math.min(1, (Date.now() - t0) / D), e = 1 - Math.pow(1 - p, 3);
+    sideW = from + (to - from) * e;
+    layout();
+    if (p >= 1) clearInterval(tween);
+  }, 16);
+  push();
+}
+function toggleSidebar() { settings.autoHideSidebar = !settings.autoHideSidebar; saveSettings(); applySettings(); }
+
+function ensurePeek() {
+  if (peek && !peek.webContents.isDestroyed()) return peek;
+  peek = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true } });
+  peek.setBackgroundColor('#00000000');
+  peek.setVisible(false);
+  attachShortcuts(peek.webContents);
+  win.contentView.addChildView(peek);
+  peek.webContents.loadFile(path.join(__dirname, 'ui', 'index.html'), { hash: 'peek' });
+  return peek;
+}
+function peekBounds() {
+  const [, H] = win.getContentSize();
+  return { x: 4, y: TOPY(), width: settings.sidebarWidth + 8, height: H - TOPY() - 4 };
+}
+function showPeek(focus) {
+  if (!settings.autoHideSidebar) return;
+  ensurePeek();
+  clearTimeout(peekHideT);
+  win.contentView.addChildView(peek); // raise above page views
+  peek.setBounds(peekBounds());
+  peek.setVisible(true);
+  peekOpen = true;
+  peek.webContents.send('peek', true);
+  if (focus) {
+    const go = () => { peek.webContents.focus(); peek.webContents.send('focus-url'); };
+    if (peek.webContents.isLoading()) peek.webContents.once('did-finish-load', go); else go();
+  }
+}
+function hidePeek() {
+  if (!peekOpen) return;
+  peekOpen = false;
+  if (peek && !peek.webContents.isDestroyed()) {
+    peek.webContents.send('peek', false);
+    peekHideT = setTimeout(() => { if (!peekOpen && peek && !peek.webContents.isDestroyed()) peek.setVisible(false); }, 170);
+  }
+}
+// hover the left edge to reveal, move away to hide
+setInterval(() => {
+  if (!win || win.isDestroyed() || !settings.autoHideSidebar || fsTab) return;
+  const p = screen.getCursorScreenPoint(), b = win.getContentBounds();
+  const rx = p.x - b.x, ry = p.y - b.y;
+  const inWin = rx >= 0 && ry >= 0 && rx < b.width && ry < b.height;
+  if (!peekOpen) {
+    if (inWin && win.isFocused() && rx <= 6 && ry >= TOPY()) showPeek(false);
+    return;
+  }
+  const focused = peek && !peek.webContents.isDestroyed() && peek.webContents.isFocused();
+  const near = inWin && rx <= settings.sidebarWidth + 16;
+  if (!near && !focused) {
+    if (!peekLeaveT) peekLeaveT = setTimeout(() => { peekLeaveT = null; hidePeek(); }, 280);
+  } else if (peekLeaveT) { clearTimeout(peekLeaveT); peekLeaveT = null; }
+}, 80);
+
+// ---------- tabs ----------
+function activate(id) {
+  const tab = findTab(id);
+  if (!tab) return;
+  if (S.split && !S.split.includes(id)) S.split = null;
+  if (tab.kind !== 'fav' && tab.spaceId !== S.activeSpace) S.activeSpace = tab.spaceId;
+  S.activeTab = id;
+  tab.lastActive = Date.now();
+  visibleIds().forEach(i => { const t = findTab(i); if (t) ensureView(t); });
+  layout();
+  views.get(id).webContents.focus();
+  push();
+}
+function newTab(url, opts = {}) {
+  const tab = { id: uid(), spaceId: opts.spaceId || S.activeSpace, kind: 'tab', url: url || NEWTAB, title: opts.title || (url ? url : 'New Tab'), favicon: null, lastActive: Date.now() };
+  S.tabs.unshift(tab);
+  activate(tab.id);
+  return tab;
+}
+function openSettings() {
+  const t = S.tabs.find(x => (x.url || '').includes('/ui/settings.html'));
+  if (t) { t.spaceId = S.activeSpace; activate(t.id); } else newTab(SETTINGS_URL, { title: 'Settings' });
+}
+function closeTab(id) {
+  const tab = findTab(id);
+  if (!tab) return;
+  const wasActive = S.activeTab === id;
+  destroyView(id);
+  if (tab.kind === 'tab') {
+    S.tabs = S.tabs.filter(t => t.id !== id);
+    if (!isInternal(tab.url)) closedStack.push({ url: tab.url, title: tab.title, favicon: tab.favicon, spaceId: tab.spaceId });
+  } else if (tab.pinUrl) tab.url = tab.pinUrl; // unloading a pinned tab resets it, like Arc
+  if (S.split && S.split.includes(id)) S.split = null;
+  if (wasActive) {
+    const next = S.tabs.find(t => t.id !== id && t.kind !== 'fav' && t.spaceId === S.activeSpace);
+    if (next) activate(next.id); else { S.activeTab = null; newTab(); }
+  } else { layout(); push(); }
+}
+function archiveTab(id) {
+  const t = findTab(id);
+  if (!t || t.kind !== 'tab' || isInternal(t.url)) return;
+  S.archive.unshift({ id: t.id, spaceId: t.spaceId, url: t.url, title: t.title, favicon: t.favicon, at: Date.now() });
+  S.archive = S.archive.slice(0, 100);
+  closeTab(id);
+}
+function closeOthers(id) {
+  const t = findTab(id);
+  if (!t) return;
+  activate(id);
+  S.tabs.filter(x => x.kind === 'tab' && x.spaceId === t.spaceId && x.id !== id).forEach(x => closeTab(x.id));
+}
+function reopenClosed() {
+  const c = closedStack.pop();
+  if (!c) return;
+  const t = newTab(c.url, { spaceId: c.spaceId });
+  t.title = c.title; t.favicon = c.favicon; push();
+}
+function navigate(text) {
+  const url = normalize(text);
+  const tab = findTab(S.activeTab);
+  if (!tab) return newTab(url);
+  const had = views.has(tab.id);
+  tab.url = url;
+  const v = ensureView(tab);
+  if (had) v.webContents.loadURL(url).catch(() => {});
+  v.webContents.focus();
+  push();
+}
+function reloadActive() {
+  const wc = activeWC(), tab = findTab(S.activeTab);
+  if (!wc || !tab) return;
+  if (wc.getURL().startsWith('data:')) wc.loadURL(tab.url).catch(() => {}); else wc.reload();
+}
+function cycle(dir) {
+  const list = spaceTabs();
+  if (!list.length) return;
+  const i = list.findIndex(t => t.id === S.activeTab);
+  activate(list[(i + dir + list.length) % list.length].id);
+}
+function splitWith(id) {
+  const t = findTab(id);
+  if (!t || !S.activeTab || id === S.activeTab) return;
+  S.split = [S.activeTab, id];
+  ensureView(t);
+  layout(); push();
+}
+function toggleSplit() {
+  if (S.split) { S.split = null; layout(); push(); return; }
+  const list = spaceTabs(), i = list.findIndex(t => t.id === S.activeTab);
+  const other = list[(i + 1) % list.length];
+  if (other && other.id !== S.activeTab) splitWith(other.id);
+}
+function zoom(d) { const w = activeWC(); if (w) w.setZoomLevel(Math.max(-3, Math.min(5, w.getZoomLevel() + d))); }
+function focusUrl() { openCmd('current'); }
+
+// ---------- spaces ----------
+function switchSpace(id) {
+  S.activeSpace = id;
+  const cand = S.tabs.filter(t => t.spaceId === id && t.kind !== 'fav').sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0))[0];
+  if (cand) activate(cand.id); else { S.split = null; S.activeTab = null; newTab(null, { spaceId: id }); }
+}
+function cycleSpace(dir) {
+  const i = S.spaces.findIndex(s => s.id === S.activeSpace);
+  switchSpace(S.spaces[(i + dir + S.spaces.length) % S.spaces.length].id);
+}
+function deleteSpace(id) {
+  if (S.spaces.length < 2) return;
+  const n = S.tabs.filter(t => t.spaceId === id && t.kind !== 'fav').length;
+  if (n && dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Cancel', 'Delete'], defaultId: 0, cancelId: 0, message: `Delete this pod and its ${n} tab${n > 1 ? 's' : ''}?` }) !== 1) return;
+  const other = S.spaces.find(s => s.id !== id).id;
+  S.tabs.forEach(t => { if (t.spaceId === id) { if (t.kind === 'fav') t.spaceId = other; else destroyView(t.id); } });
+  S.tabs = S.tabs.filter(t => !(t.spaceId === id && t.kind !== 'fav'));
+  S.archive = S.archive.filter(a => a.spaceId !== id);
+  S.spaces = S.spaces.filter(s => s.id !== id);
+  S.split = null;
+  if (S.activeSpace === id || !findTab(S.activeTab)) switchSpace(other); else push();
+}
+
+// ---------- auto-archive ----------
+function archiveCheck() {
+  if (!settings.archiveHours) return;
+  const limit = settings.archiveHours * 3600 * 1000, now = Date.now(), vis = visibleIds();
+  let changed = false;
+  for (const t of [...S.tabs]) {
+    if (t.kind !== 'tab' || t.keep || vis.includes(t.id) || isInternal(t.url)) continue;
+    const v = views.get(t.id);
+    if (v && !v.webContents.isDestroyed() && v.webContents.isCurrentlyAudible()) continue;
+    if (now - (t.lastActive || now) > limit) {
+      destroyView(t.id);
+      S.tabs = S.tabs.filter(x => x !== t);
+      S.archive.unshift({ id: t.id, spaceId: t.spaceId, url: t.url, title: t.title, favicon: t.favicon, at: now });
+      changed = true;
+    }
+  }
+  if (changed) { S.archive = S.archive.slice(0, 100); push(); }
+}
+setInterval(archiveCheck, 60 * 1000);
+setTimeout(archiveCheck, 10 * 1000);
+
+// ---------- shortcuts ----------
+function attachShortcuts(wc) {
+  wc.on('before-input-event', (e, i) => {
+    if (i.type !== 'keyDown') return;
+    const c = i.control || i.meta, k = i.key.toLowerCase();
+    const run = fn => { e.preventDefault(); fn(); };
+    if (c && i.shift && k === 't') return run(reopenClosed);
+    if (c && k === 't') return run(() => openCmd('new'));
+    if (c && k === 'w') return run(() => S.activeTab && closeTab(S.activeTab));
+    if (c && k === 'l') return run(() => openCmd('current'));
+    if (c && k === 'k') return run(() => openCmd('cmd'));
+    if (c && k === 'f') return run(openFind);
+    if (c && k === 'b') return run(toggleSidebar);
+    if (c && k === 'r') return run(reloadActive);
+    if (c && k === ',') return run(openSettings);
+    if (c && k === 'h') return run(openHistory);
+    if (c && k === '\\') return run(toggleSplit);
+    if (c && k === 'tab') return run(() => cycle(i.shift ? -1 : 1));
+    if (c && (k === '=' || k === '+')) return run(() => zoom(0.5));
+    if (c && k === '-') return run(() => zoom(-0.5));
+    if (c && k === '0') return run(() => { const w = activeWC(); if (w) w.setZoomLevel(0); });
+    if (c && i.alt && (k === 'arrowleft' || k === 'arrowright')) return run(() => cycleSpace(k === 'arrowright' ? 1 : -1));
+    if (i.alt && k === 'arrowleft') return run(() => activeWC()?.navigationHistory.goBack());
+    if (i.alt && k === 'arrowright') return run(() => activeWC()?.navigationHistory.goForward());
+    if (k === 'f12') return run(() => activeWC()?.toggleDevTools());
+    if (c && /^[1-9]$/.test(k)) { const sp = S.spaces[+k - 1]; if (sp) return run(() => switchSpace(sp.id)); }
+  });
+}
+
+// ---------- settings ----------
+let ctrlShown = false, ctrlLeaveT = null;
+const ctrlHidden = () => settings.hideControls && !ctrlShown;
+function syncOverlay() {
+  const hidden = ctrlHidden();
+  syncChrome();
+}
+function applySettings() {
+  nativeTheme.themeSource = settings.theme;
+  if (settings.autoHideSidebar) ensurePeek(); else hidePeek();
+  if (peekOpen && peek) peek.setBounds(peekBounds());
+  syncSidebar();
+  syncOverlay();
+  try { applyAppIcon(); } catch {}
+  for (const v of views.values()) {
+    if (!v.webContents.isDestroyed() && v.webContents.getURL().startsWith(SETTINGS_URL)) v.webContents.send('settings:changed', settings);
+  }
+}
+// Zen-style: window buttons appear only while you hover the very top edge
+setInterval(() => {
+  if (!win || win.isDestroyed()) return;
+  if (!settings.hideControls) { if (!ctrlShown) { ctrlShown = true; syncOverlay(); } return; }
+  const p = screen.getCursorScreenPoint(), b = win.getContentBounds();
+  const rx = p.x - b.x, ry = p.y - b.y;
+  const inCluster = rx >= b.width - 148 && ry <= 46;
+  const inTop = win.isFocused() && rx >= 0 && rx < b.width && ry >= -8 && (ry <= 8 || (ctrlShown && inCluster));
+  if (inTop) {
+    if (ctrlLeaveT) { clearTimeout(ctrlLeaveT); ctrlLeaveT = null; }
+    if (!ctrlShown) { ctrlShown = true; syncOverlay(); }
+  } else if (ctrlShown && !ctrlLeaveT) {
+    ctrlLeaveT = setTimeout(() => { ctrlLeaveT = null; ctrlShown = false; syncOverlay(); }, 380);
+  }
+}, 80);
+nativeTheme.on('updated', () => { syncOverlay(); push(); });
+const fromSettingsPage = e => /^file:.*\/ui\/settings\.html/.test((e.senderFrame && e.senderFrame.url) || '');
+ipcMain.handle('settings:get', e => !fromSettingsPage(e) ? null : ({
+  settings, defaults: DEFAULTS, customIconData: dataUrl(settings.customIcon, 96), newtabImageData: dataUrl(settings.newtabImage, 160),
+  versions: { app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
+}));
+ipcMain.handle('settings:set', (e, k, v) => {
+  if (!fromSettingsPage(e) || !(k in DEFAULTS) || typeof v !== typeof DEFAULTS[k]) return false;
+  if (k === 'theme' && !['system', 'light', 'dark'].includes(v)) return false;
+  if (k === 'searchEngine' && !ENGINES[v]) return false;
+  if (k === 'appColor' && v !== '' && !HEX.test(v)) return false;
+  if (k === 'appIcon' && ![...ICON_NAMES, 'custom'].includes(v)) return false;
+  if (k === 'newtabBg' && !['waves', 'custom', 'video'].includes(v)) return false;
+  if (k === 'adblock' && !['off', 'standard', 'strict'].includes(v)) return false;
+  if (k === 'effects' && !['full', 'balanced', 'off'].includes(v)) return false;
+  if (k === 'customIcon' || k === 'newtabImage' || k === 'newtabVideo') return false;
+  if (k === 'sidebarWidth') v = Math.min(380, Math.max(220, Math.round(v)));
+  if (k === 'archiveHours') v = Math.max(0, Math.round(v));
+  settings[k] = v; saveSettings(); applySettings();
+  return true;
+});
+ipcMain.handle('settings:clear', async (e, what) => {
+  if (!fromSettingsPage(e)) return false;
+  if (what === 'cache') await clearAllCache();
+  else if (what === 'cookies') await clearAllStorage();
+  else if (what === 'archive') { S.archive = []; push(); }
+  else if (what === 'history') { S.history = S.history.filter(h => (h.space || S.spaces[0].id) !== S.activeSpace); save(); }
+  else if (what === 'reset') { settings = { ...DEFAULTS }; saveSettings(); applySettings(); }
+  else return false;
+  return true;
+});
+
+async function pickImage(title, destName, maxMB) {
+  const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'ico', 'webp'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  try {
+    if (fs.statSync(r.filePaths[0]).size > maxMB * 1048576) { toast('That image is too large'); return null; }
+    const dest = path.join(DATA_DIR, destName + path.extname(r.filePaths[0]).toLowerCase());
+    fs.copyFileSync(r.filePaths[0], dest);
+    return dest;
+  } catch { return null; }
+}
+ipcMain.handle('settings:pickIcon', async e => {
+  if (!fromSettingsPage(e)) return null;
+  const dest = await pickImage('Choose an icon for Orca', 'custom-icon', 8);
+  if (!dest) return null;
+  settings.customIcon = dest; settings.appIcon = 'custom'; saveSettings(); applySettings();
+  return dataUrl(dest, 96);
+});
+ipcMain.handle('settings:pickNewtab', async e => {
+  if (!fromSettingsPage(e)) return null;
+  const dest = await pickImage('Choose a new tab background', 'newtab-bg', 12);
+  if (!dest) return null;
+  settings.newtabImage = dest; settings.newtabBg = 'custom'; saveSettings(); applySettings();
+  return dataUrl(dest, 160);
+});
+const fromNewtab = e => /^file:.*\/newtab\.html/.test((e.senderFrame && e.senderFrame.url) || '');
+ipcMain.handle('newtab:get', e => {
+  if (!fromNewtab(e)) return null;
+  let img = '';
+  try {
+    if (settings.newtabBg === 'custom' && settings.newtabImage) {
+      const ext = path.extname(settings.newtabImage).slice(1).toLowerCase().replace('jpg', 'jpeg');
+      img = `data:image/${ext};base64,` + fs.readFileSync(settings.newtabImage).toString('base64');
+    }
+  } catch {}
+  let video = '';
+  try { if (settings.newtabBg === 'video' && settings.newtabVideo && fs.existsSync(settings.newtabVideo)) video = pathToFileURL(settings.newtabVideo).href; } catch {}
+  return { bg: settings.newtabBg, img, video };
+});
+
+const fromHistory = e => /^file:.*\/ui\/history\.html/.test((e.senderFrame && e.senderFrame.url) || '');
+ipcMain.handle('history:get', e => (fromHistory(e) ? S.history.filter(h => (h.space || S.spaces[0].id) === S.activeSpace).map(h => ({ url: h.url, title: h.title, at: h.at, favicon: h.favicon || '' })) : null));
+ipcMain.handle('history:remove', (e, url) => { if (!fromHistory(e)) return false; S.history = S.history.filter(h => !(h.url === String(url) && (h.space || S.spaces[0].id) === S.activeSpace)); save(); return true; });
+ipcMain.handle('history:clear', e => { if (!fromHistory(e)) return false; S.history = S.history.filter(h => (h.space || S.spaces[0].id) !== S.activeSpace); save(); return true; });
+ipcMain.handle('history:open', (e, url, inNew) => {
+  if (!fromHistory(e) || !/^https?:/i.test(String(url))) return false;
+  if (inNew) newTab(String(url)); else navigate(String(url));
+  return true;
+});
+
+// ---------- IPC (sidebar UI) ----------
+const actions = {
+  ready: () => { push(); layout(); },
+  copyurl: () => { const t = findTab(S.activeTab); if (t && !isInternal(t.url)) { clipboard.writeText(t.url); toast('Link copied'); } },
+  clear: () => {
+    let n = 0;
+    for (const t of [...S.tabs]) {
+      if (t.kind !== 'tab' || t.spaceId !== S.activeSpace || t.id === S.activeTab || (S.split && S.split.includes(t.id)) || t.keep || isInternal(t.url)) continue;
+      S.archive.unshift({ id: t.id, spaceId: t.spaceId, url: t.url, title: t.title, favicon: t.favicon, at: Date.now() });
+      destroyView(t.id); S.tabs = S.tabs.filter(x => x !== t); n++;
+    }
+    S.archive = S.archive.slice(0, 100);
+    layout(); push();
+    toast(n ? `Archived ${n} tab${n > 1 ? 's' : ''}` : 'Nothing to clear');
+  },
+  uiDone: () => { const w = activeWC(); if (w) w.focus(); },
+  newtab: () => openCmd('new'),
+  cmd: mode => openCmd(mode === 'current' ? 'current' : mode === 'new' ? 'new' : 'cmd'),
+  settings: openSettings,
+  history: openHistory,
+  activate: id => activate(id),
+  close: id => closeTab(id),
+  navigate: text => navigate(text),
+  back: () => activeWC()?.navigationHistory.goBack(),
+  forward: () => activeWC()?.navigationHistory.goForward(),
+  reload: reloadActive,
+  mute: id => { const v = views.get(id); if (v && !v.webContents.isDestroyed()) { v.webContents.setAudioMuted(!v.webContents.isAudioMuted()); push(); } },
+  resetpin: id => {
+    const t = findTab(id);
+    if (!t || !t.pinUrl) return;
+    t.url = t.pinUrl;
+    if (views.has(id)) views.get(id).webContents.loadURL(t.pinUrl).catch(() => {});
+    activate(id);
+  },
+  space: id => switchSpace(id),
+  newspace: (name, color, icon, sep) => {
+    const id = uid();
+    S.spaces.push({ id, name: (name || 'Pod').slice(0, 24), color: HEX.test(color) ? color : PRESETS[S.spaces.length % PRESETS.length], icon: typeof icon === 'string' ? icon.slice(0, 8) : '', profile: sep === false ? 'default' : id });
+    switchSpace(id);
+  },
+  editspace: (id, name, color, icon, sep) => {
+    const s = S.spaces.find(x => x.id === id);
+    if (!s) return;
+    s.name = (name || s.name).slice(0, 24);
+    if (HEX.test(color)) s.color = color;
+    if (typeof icon === 'string') s.icon = icon.slice(0, 8);
+    if (typeof sep === 'boolean') {
+      const want = sep ? (s.profile && s.profile !== 'default' ? s.profile : s.id) : 'default';
+      if (want !== (s.profile || 'default')) {
+        s.profile = want;
+        S.tabs.filter(t => t.spaceId === s.id && t.kind !== 'fav').forEach(t => destroyView(t.id));
+        const at = findTab(S.activeTab);
+        if (at && at.spaceId === s.id && at.kind !== 'fav') activate(at.id);
+      }
+    }
+    push();
+  },
+  toggleSidebar,
+  splitRatio: clientX => {
+    if (!S.split) return;
+    const [W] = win.getContentSize();
+    const x = Math.max(sideW, GAP), w = W - x - GAP;
+    S.splitRatio = Math.min(0.8, Math.max(0.2, (clientX - x - GAP / 2) / (w - GAP)));
+    layout(); save();
+  },
+  splitSwap: () => { if (S.split) { S.split = [S.split[1], S.split[0]]; layout(); push(); } },
+  splitExit: () => { S.split = null; layout(); push(); },
+  reorder: (fromId, toId, kind) => {
+    const f = findTab(fromId);
+    if (!f || fromId === toId) return;
+    const to = toId ? findTab(toId) : null;
+    S.tabs = S.tabs.filter(t => t !== f);
+    const k = to ? to.kind : (kind || 'tab');
+    if (k !== 'fav') f.spaceId = S.activeSpace;
+    if (k !== 'tab' && !f.pinUrl) f.pinUrl = f.url;
+    if (k === 'tab') delete f.pinUrl;
+    f.kind = k;
+    if (to && to.folderId) f.folderId = to.folderId; else delete f.folderId;
+    S.tabs.splice(to ? S.tabs.indexOf(to) : S.tabs.length, 0, f);
+    push();
+  },
+  restore: id => {
+    const a = S.archive.find(x => x.id === id);
+    if (!a) return;
+    S.archive = S.archive.filter(x => x !== a);
+    const t = newTab(a.url, { spaceId: a.spaceId });
+    t.title = a.title; t.favicon = a.favicon; push();
+  },
+  tabMenu: id => {
+    const t = findTab(id);
+    if (!t) return;
+    const items = [];
+    if (t.kind === 'tab') items.push({ label: 'Pin to space', click: () => { t.kind = 'pinned'; t.pinUrl = t.url; push(); } });
+    if (t.kind !== 'fav') items.push({ label: 'Add to favourites', click: () => { t.kind = 'fav'; t.pinUrl = t.pinUrl || t.url; push(); } });
+    if (t.kind !== 'tab') items.push({ label: 'Unpin', click: () => { t.kind = 'tab'; t.spaceId = S.activeSpace; delete t.pinUrl; push(); } });
+    items.push({ type: 'separator' });
+    if (S.split) items.push({ label: 'Exit split view', click: () => actions.splitExit() });
+    else if (id !== S.activeTab) items.push({ label: 'Open in split view', click: () => splitWith(id) });
+    items.push({ label: 'Duplicate', click: () => newTab(t.url, { spaceId: t.spaceId }) });
+    items.push({ label: 'Copy link', click: () => clipboard.writeText(t.url) });
+    if (t.kind === 'tab' && !isInternal(t.url)) {
+      items.push({ type: 'separator' });
+      items.push({ label: 'Keep this tab (never auto-archive)', type: 'checkbox', checked: !!t.keep, click: () => { t.keep = !t.keep; push(); } });
+      items.push({ label: 'Archive now', click: () => archiveTab(id) });
+      items.push({ label: 'Close other tabs', click: () => closeOthers(id) });
+    }
+    items.push({ type: 'separator' }, { label: t.kind === 'tab' ? 'Close tab' : 'Unload tab', click: () => closeTab(id) });
+    Menu.buildFromTemplate(items).popup({ window: win });
+  },
+  spaceMenu: id => {
+    const s = S.spaces.find(x => x.id === id);
+    if (!s) return;
+    Menu.buildFromTemplate([
+      { label: 'Edit pod…', click: () => activeUI().send('edit-space', id) },
+      { type: 'separator' },
+      { label: 'Delete pod', enabled: S.spaces.length > 1, click: () => deleteSpace(id) },
+    ]).popup({ window: win });
+  },
+};
+// ---------- custom (HTML) context menus for tabs + spaces ----------
+let MENU = new Map();
+function menuOut(list) {
+  MENU = new Map();
+  return list.map((it, i) => {
+    if (it.type === 'separator') return { sep: true };
+    const id = 'm' + i;
+    if (it.click) MENU.set(id, it.click);
+    return { id, label: it.label, checked: it.type === 'checkbox' ? !!it.checked : undefined, enabled: it.enabled !== false, danger: !!it.danger, client: it.client };
+  });
+}
+actions.menuRun = id => { const f = MENU.get(id); if (f) f(); };
+actions.tabMenu = id => {
+  const t = findTab(id);
+  if (!t) return [];
+  const items = [];
+  if (t.kind === 'tab') items.push({ label: 'Pin to space', click: () => { t.kind = 'pinned'; t.pinUrl = t.url; push(); } });
+  if (t.kind !== 'fav') items.push({ label: 'Add to favourites', click: () => { t.kind = 'fav'; t.pinUrl = t.pinUrl || t.url; push(); } });
+  if (t.kind !== 'tab') items.push({ label: 'Unpin', click: () => { t.kind = 'tab'; t.spaceId = S.activeSpace; delete t.pinUrl; push(); } });
+  items.push({ type: 'separator' });
+  if (S.split) items.push({ label: 'Exit split view', click: () => actions.splitExit() });
+  else if (id !== S.activeTab) items.push({ label: 'Open in split view', click: () => splitWith(id) });
+  items.push({ label: 'Duplicate', click: () => newTab(t.url, { spaceId: t.spaceId }) });
+  items.push({ label: 'Copy link', click: () => { clipboard.writeText(t.url); toast('Link copied'); } });
+  if (t.kind === 'tab' && !isInternal(t.url)) {
+    items.push({ type: 'separator' });
+    items.push({ label: 'Keep this tab (never auto-archive)', type: 'checkbox', checked: !!t.keep, click: () => { t.keep = !t.keep; push(); } });
+    items.push({ label: 'Archive now', click: () => archiveTab(id) });
+    items.push({ label: 'Close other tabs', click: () => closeOthers(id) });
+  }
+  items.push({ type: 'separator' }, { label: t.kind === 'tab' ? 'Close tab' : 'Unload tab', danger: true, click: () => closeTab(id) });
+  return menuOut(items);
+};
+actions.spaceMenu = id => {
+  if (!S.spaces.find(x => x.id === id)) return [];
+  return menuOut([
+    { label: 'Edit pod…', client: 'edit' },
+    { type: 'separator' },
+    { label: 'Delete pod', enabled: S.spaces.length > 1, danger: true, click: () => deleteSpace(id) },
+  ]);
+};
+
+ipcMain.handle('act', (e, name, ...args) =>
+  (e.sender === win?.webContents || (peek && e.sender === peek.webContents) ? actions[name]?.(...args) : undefined));
+
+// ---------- page extras: context menu + find results ----------
+function pageExtras(wc, tab) {
+  wc.on('found-in-page', (_, r) => { if (findOpen) sendOv(findV, 'result', { active: r.activeMatchOrdinal, total: r.matches }); });
+  wc.on('context-menu', (_, p) => {
+    const items = [];
+    if (p.linkURL) items.push(
+      { label: 'Open link in Glance', click: () => openGlance(p.linkURL) },
+      { label: 'Open link in new tab', click: () => newTab(p.linkURL, { spaceId: tab.spaceId }) },
+      { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) }, { type: 'separator' });
+    if (p.mediaType === 'video') items.push({ label: 'Picture in picture', click: () => togglePip() }, { type: 'separator' });
+    if (p.mediaType === 'image') items.push(
+      { label: 'Open image in new tab', click: () => newTab(p.srcURL, { spaceId: tab.spaceId }) },
+      { label: 'Copy image address', click: () => clipboard.writeText(p.srcURL) },
+      { label: 'Save image as…', click: () => wc.downloadURL(p.srcURL) }, { type: 'separator' });
+    if (p.isEditable) items.push(
+      { label: 'Cut', role: 'cut', enabled: p.editFlags.canCut }, { label: 'Copy', role: 'copy', enabled: p.editFlags.canCopy },
+      { label: 'Paste', role: 'paste', enabled: p.editFlags.canPaste }, { label: 'Select all', role: 'selectAll' }, { type: 'separator' });
+    else if (p.selectionText) items.push(
+      { label: 'Copy', role: 'copy' },
+      { label: 'Search “' + p.selectionText.trim().slice(0, 24) + '”', click: () => newTab(normalize(p.selectionText), { spaceId: tab.spaceId }) },
+      { type: 'separator' });
+    items.push(
+      { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+      { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
+      { label: 'Reload', click: reloadActive }, { label: 'Reader mode', click: () => toggleReader() }, { type: 'separator' },
+      { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) });
+    Menu.buildFromTemplate(items).popup({ window: win });
+  });
+}
+
+// ---------- overlays: command bar, find bar, glance ----------
+let cmdV = null, cmdOpen = false, findV = null, findOpen = false, glUI = null, glPage = null, glUrl = '', glOpen = false, glAnim = null, glRectSent = false;
+const ENGINE_NAMES = { google: 'Google', duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave Search', ecosia: 'Ecosia', startpage: 'Startpage' };
+const alive = v => !!v && !v.webContents.isDestroyed();
+const isDark = () => nativeTheme.shouldUseDarkColors;
+function makeOverlay(file, hash) {
+  const v = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'overlay-preload.js'), sandbox: true, contextIsolation: true } });
+  v.setBackgroundColor('#00000000');
+  v.setVisible(false);
+  win.contentView.addChildView(v);
+  v.webContents.loadFile(path.join(__dirname, 'ui', file), hash ? { hash } : undefined);
+  return v;
+}
+function sendOv(v, name, payload) {
+  if (!alive(v)) return;
+  const go = () => v.webContents.send('ov-' + name, payload);
+  if (v.webContents.isLoading()) v.webContents.once('did-finish-load', go); else go();
+}
+function contentRect() { const [W, H] = win.getContentSize(); return { x: 0, y: TOPY(), width: W, height: H - TOPY() }; }
+function findRect() { const [W] = win.getContentSize(); return { x: W - 392, y: TOPY() + 8, width: 384, height: 60 }; }
+
+async function sendSnap(v) {
+  const w = activeWC(), tv = views.get(S.activeTab);
+  if (!w || !tv) return;
+  try {
+    const img = await w.capturePage();
+    if (img.isEmpty()) return;
+    const b = tv.getBounds();
+    const data = 'data:image/jpeg;base64,' + img.resize({ width: Math.min(900, img.getSize().width) }).toJPEG(55).toString('base64');
+    sendOv(v, 'snap', { img: data, x: b.x, y: b.y - TOPY(), w: b.width, h: b.height });
+  } catch {}
+}
+function cmdActions() {
+  return [
+    { name: 'newspace', label: 'New pod', hint: '' },
+    { name: 'settings', label: 'Open settings', hint: 'Ctrl+,' },
+    { name: 'history', label: 'Open history', hint: 'Ctrl+H' },
+    { name: 'split', label: 'Toggle split view', hint: 'Ctrl+\\' },
+    { name: 'sidebar', label: 'Toggle compact mode (auto-hide sidebar)', hint: 'Ctrl+B' },
+    { name: 'find', label: 'Find in page', hint: 'Ctrl+F' },
+    { name: 'reopen', label: 'Reopen closed tab', hint: 'Ctrl+Shift+T' },
+    { name: 'clear', label: 'Clear unpinned tabs (archive)', hint: '' },
+    { name: 'copyurl', label: 'Copy page address', hint: '' },
+    { name: 'devtools', label: 'Developer tools', hint: 'F12' },
+  ];
+}
+function openCmd(mode) {
+  if (!alive(cmdV)) cmdV = makeOverlay('command.html');
+  closeFind();
+  const cur = findTab(S.activeTab);
+  const spaceName = id => (S.spaces.find(s => s.id === id) || {}).name || '';
+  win.contentView.addChildView(cmdV);
+  cmdV.setBounds(contentRect());
+  cmdV.setVisible(true);
+  cmdOpen = true;
+  sendOv(cmdV, 'open', {
+    mode, dark: isDark(), fx: settings.effects, engine: ENGINE_NAMES[settings.searchEngine] || 'Google',
+    text: mode === 'current' && cur && !isInternal(cur.url) ? cur.url : '',
+    tabs: S.tabs.filter(t => t.url !== NEWTAB).map(t => ({ id: t.id, title: t.title, url: t.url.startsWith(SETTINGS_URL) ? 'orca://settings' : t.url.startsWith(HISTORY_URL) ? 'orca://history' : t.url, favicon: t.favicon, space: t.kind === 'fav' ? 'Favourites' : spaceName(t.spaceId) })),
+    history: S.history.filter(h => (h.space || S.spaces[0].id) === S.activeSpace).slice(0, 200).map(h => ({ url: h.url, title: h.title })),
+    actions: cmdActions(),
+  });
+  cmdV.webContents.focus();
+  sendSnap(cmdV);
+}
+function closeCmd() {
+  if (!cmdOpen) return;
+  cmdOpen = false;
+  if (alive(cmdV)) cmdV.setVisible(false);
+  const w = activeWC(); if (w) w.focus();
+}
+function runAction(name) {
+  const map = {
+    newspace: () => { if (settings.autoHideSidebar) showPeek(false); activeUI().send('edit-space', null); },
+    settings: openSettings, history: openHistory, split: toggleSplit, sidebar: toggleSidebar, find: openFind, reopen: reopenClosed,
+    clear: () => actions.clear(), copyurl: () => actions.copyurl(), devtools: () => activeWC()?.toggleDevTools(),
+  };
+  (map[name] || (() => {}))();
+}
+
+function openFind() {
+  if (!activeWC()) return;
+  if (!alive(findV)) findV = makeOverlay('find.html');
+  closeCmd();
+  win.contentView.addChildView(findV);
+  findV.setBounds(findRect());
+  findV.setVisible(true);
+  findOpen = true;
+  sendOv(findV, 'open', { dark: isDark(), fx: settings.effects });
+  findV.webContents.focus();
+}
+function closeFind() {
+  if (!findOpen) return;
+  findOpen = false;
+  if (alive(findV)) findV.setVisible(false);
+  const w = activeWC(); if (w) { w.stopFindInPage('clearSelection'); w.focus(); }
+}
+
+function layoutGlance(sc = 1) {
+  if (!glOpen || !alive(glUI) || !alive(glPage)) return;
+  const [W, H] = win.getContentSize();
+  const ax = Math.max(sideW, GAP), aw = W - ax - GAP, ah = H - TOPY() - GAP;
+  const pw = Math.round(aw * 0.78), ph = Math.round(ah * 0.86);
+  const x = ax + Math.round((aw - pw) / 2), y = TOPY() + Math.round((ah - ph) / 2);
+  glUI.setBounds({ x: 0, y: TOPY(), width: W, height: H - TOPY() });
+  glPage.setBounds({ x: Math.round(x + pw * (1 - sc) / 2), y: Math.round(y + ph * (1 - sc) / 2), width: Math.round(pw * sc), height: Math.round(ph * sc) });
+  if (sc !== 1) { if (glRectSent) return; glRectSent = true; }
+  let host = ''; try { host = new URL(glUrl).hostname; } catch {}
+  sendOv(glUI, 'rect', { x, y: y - TOPY(), w: pw, h: ph, dark: isDark(), fx: settings.effects, host });
+}
+function openGlance(url) {
+  if (!/^https?:/i.test(url)) return;
+  closeGlance();
+  closeCmd(); closeFind();
+  glUI = makeOverlay('glance.html');
+  sendSnap(glUI);
+  glPage = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true } });
+  glPage.setBackgroundColor('#ffffff');
+  try { glPage.setBorderRadius(14); } catch {}
+  const wc = glPage.webContents;
+  wc.setUserAgent(wc.getUserAgent().replace(/\sElectron\/\S+/, '').replace(/\sorca\/\S+/i, ''));
+  wc.setWindowOpenHandler(({ url: u }) => { wc.loadURL(u).catch(() => {}); return { action: 'deny' }; });
+  wc.on('did-navigate', (_, u) => { glUrl = u; layoutGlance(); });
+  wc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); closeGlance(); } });
+  win.contentView.addChildView(glPage);
+  glUrl = url; glOpen = true;
+  glUI.setVisible(true);
+  glPage.setVisible(true);
+  glRectSent = false;
+  const t0 = Date.now(); clearInterval(glAnim);
+  glAnim = setInterval(() => { const p = Math.min(1, (Date.now() - t0) / 240), e = 1 - Math.pow(1 - p, 3); layoutGlance(0.9 + 0.1 * e); if (p >= 1) { clearInterval(glAnim); layoutGlance(); } }, 16);
+  wc.loadURL(url).catch(() => {});
+  wc.focus();
+}
+function closeGlance() {
+  if (!glOpen && !glUI) return;
+  glOpen = false; clearInterval(glAnim);
+  for (const v of [glPage, glUI]) if (alive(v)) { try { win.contentView.removeChildView(v); } catch {} v.webContents.close(); }
+  glPage = glUI = null;
+  const w = activeWC(); if (w) w.focus();
+}
+
+ipcMain.on('ov', (e, name, p) => {
+  const from = v => alive(v) && e.sender === v.webContents;
+  if (from(cmdV)) {
+    if (name === 'close') return closeCmd();
+    if (name === 'submit' && p) {
+      const mode = p.mode;
+      closeCmd();
+      if (p.type === 'tab') activate(String(p.id));
+      else if (p.type === 'action') runAction(String(p.name));
+      else if (p.type === 'url') {
+        const text = String(p.text || '').trim();
+        if (!text) return;
+        if (mode !== 'current' || !S.activeTab) newTab(normalize(text)); else navigate(text);
+      }
+    }
+  } else if (from(findV)) {
+    if (name === 'close') return closeFind();
+    if (name === 'query' && p) {
+      const w = activeWC(); if (!w) return;
+      const text = String(p.text || '');
+      if (!text) { w.stopFindInPage('clearSelection'); return sendOv(findV, 'result', { active: 0, total: 0 }); }
+      w.findInPage(text, { forward: p.forward !== false, findNext: !!p.next });
+    }
+  } else if (from(glUI)) {
+    if (name === 'close') return closeGlance();
+    if (name === 'open' || name === 'split') {
+      const url = glUrl;
+      closeGlance();
+      const prev = S.activeTab, t = newTab(url);
+      if (name === 'split' && prev && findTab(prev)) { S.split = [prev, t.id]; ensureView(findTab(prev)); layout(); push(); }
+    }
+  }
+});
+ipcMain.on('orca:glance', (e, url) => { if ([...views.values()].some(v => v.webContents === e.sender)) openGlance(String(url)); });
+
+// ---------- custom window chrome: drag strip + hover-reveal controls ----------
+let stripV = null, clusterV = null, dragging = null, clHideT = null;
+const CL_W = 148, CL_H = 46, STRIP_H = 6;
+const clusterWanted = () => !settings.hideControls || ctrlShown;
+const stripWanted = () => settings.hideControls || settings.autoHideSidebar;
+function chromeRects() {
+  const [W] = win.getContentSize();
+  return { strip: { x: 0, y: 0, width: W - CL_W, height: STRIP_H }, cluster: { x: W - CL_W, y: 0, width: CL_W, height: settings.hideControls ? CL_H : TOP_BASE + 6 } };
+}
+function syncChrome() {
+  if (!win || win.isDestroyed()) return;
+  const r = chromeRects();
+  if (stripWanted()) {
+    if (!alive(stripV)) stripV = makeOverlay('chrome.html', 'strip');
+    win.contentView.addChildView(stripV);
+    stripV.setBounds(r.strip); stripV.setVisible(true);
+  } else if (alive(stripV)) stripV.setVisible(false);
+  if (clusterWanted()) {
+    if (!alive(clusterV)) clusterV = makeOverlay('chrome.html', 'cluster');
+    clearTimeout(clHideT);
+    win.contentView.addChildView(clusterV);
+    clusterV.setBounds(r.cluster); clusterV.setVisible(true);
+    sendOv(clusterV, 'chrome', { show: true, dark: isDark(), max: win.isMaximized() });
+  } else if (alive(clusterV)) {
+    sendOv(clusterV, 'chrome', { show: false });
+    clearTimeout(clHideT);
+    clHideT = setTimeout(() => { if (!clusterWanted() && alive(clusterV)) clusterV.setVisible(false); }, 200);
+  }
+}
+function layoutChrome() {
+  if (!win || win.isDestroyed()) return;
+  const r = chromeRects();
+  if (alive(stripV)) stripV.setBounds(r.strip);
+  if (alive(clusterV)) clusterV.setBounds(r.cluster);
+}
+function raiseChrome() {
+  if (!win || win.isDestroyed()) return;
+  if (stripWanted() && alive(stripV)) win.contentView.addChildView(stripV);
+  if (alive(clusterV) && clusterWanted()) win.contentView.addChildView(clusterV);
+}
+ipcMain.on('ov', (e, name) => {
+  const fromC = v => alive(v) && e.sender === v.webContents;
+  if (!fromC(stripV) && !fromC(clusterV)) return;
+  if (name === 'min') win.minimize();
+  else if (name === 'max') { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
+  else if (name === 'close') win.close();
+  else if (name === 'dragstart') { const c = screen.getCursorScreenPoint(), [wx, wy] = win.getPosition(); dragging = { sx: c.x, sy: c.y, wx, wy }; }
+  else if (name === 'dragend') dragging = null;
+});
+setInterval(() => {
+  if (!dragging || !win || win.isDestroyed() || win.isMaximized()) return;
+  const c = screen.getCursorScreenPoint();
+  win.setPosition(dragging.wx + c.x - dragging.sx, dragging.wy + c.y - dragging.sy);
+}, 8);
+
+function openHistory() {
+  const t = S.tabs.find(x => (x.url || '').includes('/ui/history.html'));
+  if (t) { t.spaceId = S.activeSpace; activate(t.id); } else newTab(HISTORY_URL, { title: 'History' });
+}
+
+// ---------- window ----------
+function createWindow() {
+  const b = S.bounds || {}, dark = nativeTheme.shouldUseDarkColors;
+  win = new BrowserWindow({
+    width: b.width || 1400, height: b.height || 900, x: b.x, y: b.y, minWidth: 820, minHeight: 520,
+    show: false, icon: resolveIcon(), backgroundColor: dark ? '#111116' : '#f2f2f6',
+    titleBarStyle: 'hidden',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+  });
+  if (S.maximized) win.maximize();
+  win.once('ready-to-show', () => win.show());
+  sideW = settings.autoHideSidebar ? 0 : settings.sidebarWidth;
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  win.on('resize', () => {
+    layout();
+    if (peekOpen && peek) peek.setBounds(peekBounds());
+    if (cmdOpen && alive(cmdV)) cmdV.setBounds(contentRect());
+    if (findOpen && alive(findV)) findV.setBounds(findRect());
+    layoutGlance();
+    layoutChrome();
+  });
+  win.on('app-command', (e, cmd) => {
+    if (cmd === 'browser-backward') activeWC()?.navigationHistory.goBack();
+    if (cmd === 'browser-forward') activeWC()?.navigationHistory.goForward();
+  });
+  win.on('close', () => {
+    S.maximized = win.isMaximized();
+    if (!S.maximized) S.bounds = win.getBounds();
+    try { fs.writeFileSync(STATE_FILE, JSON.stringify(S)); fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings)); } catch {}
+  });
+  win.on('maximize', syncChrome);
+  win.on('unmaximize', syncChrome);
+  attachShortcuts(win.webContents);
+  win.webContents.once('did-finish-load', () => {
+    syncOverlay();
+    if (settings.autoHideSidebar) ensurePeek();
+    const cur = findTab(S.activeTab) ||
+      S.tabs.filter(t => t.spaceId === S.activeSpace && t.kind !== 'fav').sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0))[0];
+    cur ? activate(cur.id) : newTab();
+  });
+}
+
+app.whenReady().then(() => {
+  load();
+  nativeTheme.themeSource = settings.theme;
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb, details) => {
+    if (['fullscreen', 'clipboard-sanitized-write', 'pointerLock'].includes(perm)) return cb(true);
+    let host = 'This site'; try { host = new URL(details.requestingUrl).hostname || host; } catch {}
+    dialog.showMessageBox(win, { type: 'question', buttons: ['Block', 'Allow'], defaultId: 0, cancelId: 0, message: `${host} wants permission: ${perm}` })
+      .then(r => cb(r.response === 1));
+  });
+  createWindow();
+});
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('window-all-closed', () => app.quit());
+
+// =====================================================================
+// Orca extras: space sessions, ad blocker, permissions, downloads,
+// bookmarks, Echo, Dive, updates
+// =====================================================================
+const { shell, Notification } = require('electron');
+Object.assign(DEFAULTS, { newtabVideo: '', diveBlock: '', adblock: 'standard' });
+const DOWNLOADS_URL = pathToFileURL(path.join(__dirname, 'ui', 'downloads.html')).href;
+const BOOKMARKS_URL = pathToFileURL(path.join(__dirname, 'ui', 'bookmarks.html')).href;
+const viewsAt = base => [...views.values()].filter(v => !v.webContents.isDestroyed() && v.webContents.getURL().startsWith(base)).map(v => v.webContents);
+function openInternal(url, title) {
+  const t = S.tabs.find(x => (x.url || '').includes('/ui/' + url.split('/').pop()));
+  if (t) { t.spaceId = S.activeSpace; activate(t.id); } else newTab(url, { title });
+}
+const blockedBy = new Map();
+let dive = null, diveT = null;
+const dlItems = new Map();
+function extraState() {
+  const t = findTab(S.activeTab), w = activeWC();
+  return {
+    dive: dive ? { until: dive.until, total: dive.total } : null,
+    dlBusy: dlItems.size,
+    starred: !!(t && (S.bookmarks || []).some(b => b.url === t.url)),
+    blocked: w ? (blockedBy.get(w.id) || 0) : 0,
+  };
+}
+
+// ---------- one session per space (separate cookies + sign-ins) ----------
+const allSessions = new Set();
+function partitionFor(tab) {
+  const sp = S.spaces.find(s => s.id === tab.spaceId);
+  return sp && sp.profile && sp.profile !== 'default' ? 'persist:orca-' + sp.profile : null;
+}
+async function everySession(fn) {
+  const list = [session.defaultSession];
+  for (const sp of S.spaces) if (sp.profile && sp.profile !== 'default') list.push(session.fromPartition('persist:orca-' + sp.profile));
+  for (const s of list) { try { await fn(s); } catch {} }
+}
+const clearAllStorage = () => everySession(s => s.clearStorageData());
+const clearAllCache = () => everySession(s => s.clearCache());
+function setupSession(ses) {
+  if (allSessions.has(ses)) return;
+  allSessions.add(ses);
+  ses.setPermissionRequestHandler(permRequest);
+  ses.on('will-download', onWillDownload);
+  blockIn(ses);
+}
+
+// ---------- ad + tracker blocker (Ghostery engine: EasyList, EasyPrivacy, uBlock filters, cosmetic filters, scriptlets) ----------
+let activeBlocker = null, adMode = null, adState = 'off';
+const blockers = {};
+const BASIC_RE = /(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|googletagservices\.com|google-analytics\.com|googletagmanager\.com|connect\.facebook\.net|scorecardresearch\.com|taboola\.com|outbrain\.com|criteo\.(com|net)|adnxs\.com|rubiconproject\.com|pubmatic\.com|openx\.net|amazon-adsystem\.com|adsrvr\.org|hotjar\.com|mixpanel\.com|quantserve\.com|moatads\.com|casalemedia\.com|advertising\.com|smartadserver\.com|teads\.tv|adform\.net|ads-twitter\.com|serving-sys\.com)$/;
+function countBlock(id) { blockedBy.set(id, (blockedBy.get(id) || 0) + 1); S.adTotal = (S.adTotal || 0) + 1; push(); }
+const AD_URLS = ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'];
+function netFilter(ses, blocker) {
+  ses.webRequest.onBeforeRequest({ urls: AD_URLS }, (d, cb) => blocker.onBeforeRequest(d, r => { if (r && (r.cancel || r.redirectURL)) countBlock(d.webContentsId); cb(r); }));
+  ses.webRequest.onHeadersReceived({ urls: AD_URLS }, (d, cb) => blocker.onHeadersReceived(d, cb));
+}
+function basicFilter(ses) {
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => {
+    let h = ''; try { h = new URL(d.url).hostname; } catch {}
+    const hit = d.resourceType !== 'mainFrame' && BASIC_RE.test(h);
+    if (hit) countBlock(d.webContentsId);
+    cb({ cancel: hit });
+  });
+}
+function clearFilters(ses) { try { ses.webRequest.onBeforeRequest(null); ses.webRequest.onHeadersReceived(null); } catch {} }
+function blockIn(ses) {
+  if (!adMode || adMode === 'off') return clearFilters(ses);
+  if (activeBlocker) netFilter(ses, activeBlocker); else if (adState === 'basic') basicFilter(ses);
+}
+async function getBlocker(mode) {
+  if (!blockers[mode]) blockers[mode] = (async () => {
+    const { ElectronBlocker } = require('@ghostery/adblocker-electron');
+    const fetch = require('cross-fetch');
+    const file = path.join(DATA_DIR, `adblock-${mode}.bin`);
+    try { if (Date.now() - fs.statSync(file).mtimeMs > 7 * 864e5) fs.unlinkSync(file); } catch {}
+    const caching = { path: file, read: fs.promises.readFile, write: fs.promises.writeFile };
+    return mode === 'strict' ? ElectronBlocker.fromPrebuiltFull(fetch, caching) : ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, caching);
+  })();
+  return blockers[mode];
+}
+async function applyAdblock() {
+  const mode = settings.adblock || 'standard';
+  adMode = mode;
+  if (mode === 'off') { activeBlocker = null; adState = 'off'; allSessions.forEach(clearFilters); return push(); }
+  adState = 'loading'; push();
+  try {
+    const b = await getBlocker(mode);
+    if (adMode !== mode) return;
+    activeBlocker = b; adState = 'on';
+    allSessions.forEach(ses => { clearFilters(ses); netFilter(ses, b); });
+  } catch {
+    delete blockers[mode]; activeBlocker = null; adState = 'basic';
+    allSessions.forEach(ses => { clearFilters(ses); basicFilter(ses); });
+  }
+  push();
+}
+async function injectCosmetics(wc) {
+  const b = activeBlocker;
+  if (!b || wc.isDestroyed()) return;
+  try {
+    const url = wc.getURL();
+    if (!/^https?:/i.test(url)) return;
+    const hostname = new URL(url).hostname;
+    let domain = hostname; try { domain = require('tldts-experimental').getDomain(hostname) || hostname; } catch {}
+    const r = b.getCosmeticsFilters({ url, hostname, domain, getBaseRules: true, getInjectionRules: true, getExtendedRules: false, getRulesFromDOM: false, getRulesFromHostname: true });
+    if (r.active === false) return;
+    if (r.styles) wc.insertCSS(r.styles, { cssOrigin: 'user' }).catch(() => {});
+    (r.scripts || []).forEach(s => wc.executeJavaScript(s).catch(() => {}));
+  } catch {}
+}
+ipcMain.handle('adblock:stats', e => (fromSettingsPage(e) ? { total: S.adTotal || 0, state: adState, mode: settings.adblock || 'standard' } : null));
+
+// ---------- site permissions (prompt + remembered choices) ----------
+let permV = null, permCur = null;
+const permQ = [];
+const PERM_LABEL = { notifications: 'show notifications', 'clipboard-read': 'read your clipboard', midi: 'use MIDI devices', 'display-capture': 'share your screen', 'idle-detection': 'know when you’re idle', 'window-management': 'manage your windows' };
+const PERM_NAME = { camera: 'Camera', microphone: 'Microphone', 'camera+microphone': 'Camera & microphone', notifications: 'Notifications', 'clipboard-read': 'Clipboard', 'display-capture': 'Screen sharing', midi: 'MIDI devices' };
+function permRequest(wc, perm, cb, details) {
+  if (['fullscreen', 'clipboard-sanitized-write', 'pointerLock'].includes(perm)) return cb(true);
+  if (perm === 'geolocation') return cb(false);
+  let origin = '', host = 'This site';
+  try { const u = new URL(details.requestingUrl); origin = u.origin; host = u.hostname || host; } catch {}
+  let label = PERM_LABEL[perm] || perm, pkey = perm;
+  if (perm === 'media') {
+    const t = details.mediaTypes || [], v = t.includes('video'), a = t.includes('audio');
+    label = v && a ? 'use your camera and microphone' : v ? 'use your camera' : 'use your microphone';
+    pkey = v && a ? 'camera+microphone' : v ? 'camera' : 'microphone';
+  }
+  const key = origin + '|' + pkey;
+  if (key in S.perms) return cb(S.perms[key]);
+  askPerm(host, label, (ok, remember) => { if (remember) { S.perms[key] = ok; push(); } cb(ok); });
+}
+function askPerm(host, label, done) { permQ.push({ host, label, done }); if (!permCur) nextPerm(); }
+function nextPerm() {
+  permCur = permQ.shift();
+  if (!permCur) { if (alive(permV)) permV.setVisible(false); return; }
+  if (!alive(permV)) permV = makeOverlay('perm.html');
+  win.contentView.addChildView(permV);
+  permV.setBounds({ x: Math.max(sideW, GAP) + 12, y: TOPY() + 12, width: 390, height: 176 });
+  permV.setVisible(true);
+  sendOv(permV, 'ask', { host: permCur.host, label: permCur.label, dark: isDark() });
+}
+ipcMain.on('ov', (e, name, p) => {
+  if (!(alive(permV) && e.sender === permV.webContents) || name !== 'answer' || !permCur) return;
+  const cur = permCur; permCur = null;
+  if (p === 'allow') cur.done(true, true); else if (p === 'block') cur.done(false, true); else cur.done(true, false);
+  nextPerm();
+});
+ipcMain.handle('perms:list', e => (fromSettingsPage(e) ? Object.entries(S.perms || {}).map(([key, allow]) => {
+  const [origin, p] = key.split('|'); let host = origin; try { host = new URL(origin).hostname; } catch {}
+  return { key, host, label: PERM_NAME[p] || p, allow };
+}) : []));
+ipcMain.handle('perms:remove', (e, key) => { if (fromSettingsPage(e)) { delete S.perms[String(key)]; push(); } });
+ipcMain.handle('perms:clear', e => { if (fromSettingsPage(e)) { S.perms = {}; push(); } });
+
+// ---------- downloads ----------
+function dlList() {
+  return (S.downloads || []).map(d => ({ id: d.id, name: d.name, received: d.received, total: d.total, state: d.state, at: d.at, exists: d.state === 'done' ? fs.existsSync(d.path) : true }));
+}
+function dlPush() { viewsAt(DOWNLOADS_URL).forEach(w => w.send('dl:update', dlList())); push(); }
+function onWillDownload(e, item) {
+  const dir = app.getPath('downloads');
+  const name = (item.getFilename() || 'download').replace(/[<>:"/\\|?*]+/g, '_');
+  const ext = path.extname(name), base = path.basename(name, ext);
+  let p = path.join(dir, name), n = 1;
+  while (fs.existsSync(p)) p = path.join(dir, `${base} (${n++})${ext}`);
+  item.setSavePath(p);
+  const d = { id: uid(), name: path.basename(p), path: p, url: item.getURL(), received: 0, total: item.getTotalBytes(), state: 'progress', at: Date.now() };
+  S.downloads.unshift(d); S.downloads = S.downloads.slice(0, 60);
+  dlItems.set(d.id, item);
+  toast('Downloading ' + d.name);
+  item.on('updated', (_, st) => { d.received = item.getReceivedBytes(); d.total = item.getTotalBytes(); if (st === 'interrupted') d.state = 'failed'; dlPush(); });
+  item.once('done', (_, st) => {
+    d.state = st === 'completed' ? 'done' : st === 'cancelled' ? 'cancelled' : 'failed';
+    d.received = item.getReceivedBytes(); dlItems.delete(d.id); dlPush();
+    if (st === 'completed') toast('Downloaded ' + d.name);
+  });
+  dlPush();
+}
+const fromDl = e => /^file:.*\/ui\/downloads\.html/.test((e.senderFrame && e.senderFrame.url) || '');
+const dlById = id => (S.downloads || []).find(d => d.id === id);
+ipcMain.handle('dl:get', e => (fromDl(e) ? dlList() : null));
+ipcMain.handle('dl:open', (e, id) => { const d = dlById(id); if (fromDl(e) && d && fs.existsSync(d.path)) shell.openPath(d.path); });
+ipcMain.handle('dl:show', (e, id) => { const d = dlById(id); if (fromDl(e) && d) shell.showItemInFolder(d.path); });
+ipcMain.handle('dl:cancel', (e, id) => { const it = dlItems.get(id); if (fromDl(e) && it) it.cancel(); });
+ipcMain.handle('dl:remove', (e, id) => { if (!fromDl(e)) return; S.downloads = S.downloads.filter(d => d.id !== id); dlPush(); });
+ipcMain.handle('dl:clear', e => { if (!fromDl(e)) return; S.downloads = S.downloads.filter(d => d.state === 'progress'); dlPush(); });
+const openDownloads = () => openInternal(DOWNLOADS_URL, 'Downloads');
+
+// ---------- bookmarks ----------
+function toggleBookmark() {
+  const t = findTab(S.activeTab);
+  if (!t || isInternal(t.url) || !/^https?:/i.test(t.url)) return;
+  const i = S.bookmarks.findIndex(b => b.url === t.url);
+  if (i >= 0) { S.bookmarks.splice(i, 1); toast('Bookmark removed'); }
+  else { S.bookmarks.unshift({ url: t.url, title: t.title || t.url, favicon: t.favicon || '', at: Date.now() }); toast('Bookmarked'); }
+  push();
+}
+const fromBm = e => /^file:.*\/ui\/bookmarks\.html/.test((e.senderFrame && e.senderFrame.url) || '');
+ipcMain.handle('bm:get', e => (fromBm(e) ? S.bookmarks.map(b => ({ url: b.url, title: b.title, at: b.at, favicon: b.favicon || '' })) : null));
+ipcMain.handle('bm:remove', (e, url) => { if (!fromBm(e)) return false; S.bookmarks = S.bookmarks.filter(b => b.url !== String(url)); push(); return true; });
+ipcMain.handle('bm:clear', e => { if (!fromBm(e)) return false; S.bookmarks = []; push(); return true; });
+ipcMain.handle('bm:open', (e, url, inNew) => {
+  if (!fromBm(e) || !/^https?:/i.test(String(url))) return false;
+  if (inNew) newTab(String(url)); else navigate(String(url));
+  return true;
+});
+const openBookmarks = () => openInternal(BOOKMARKS_URL, 'Bookmarks');
+
+// ---------- Echo: search inside every open tab ----------
+async function echoSearch(q) {
+  const needle = q.toLowerCase(), out = [];
+  await Promise.all(S.tabs.map(async t => {
+    const v = views.get(t.id);
+    if (!v || v.webContents.isDestroyed() || isInternal(t.url)) return;
+    try {
+      const text = String(await Promise.race([v.webContents.executeJavaScript('document.body ? document.body.innerText.slice(0, 150000) : ""'), new Promise(r => setTimeout(() => r(''), 900))]));
+      const low = text.toLowerCase(), i = low.indexOf(needle);
+      if (i < 0) return;
+      let n = 0, j = -1;
+      while ((j = low.indexOf(needle, j + 1)) >= 0 && n < 99) n++;
+      const s0 = Math.max(0, i - 40);
+      out.push({ id: t.id, title: t.title, url: t.url, favicon: t.favicon, n, snippet: (s0 ? '…' : '') + text.slice(s0, i + needle.length + 70).replace(/\s+/g, ' ') });
+    } catch {}
+  }));
+  return out.sort((a, b) => b.n - a.n).slice(0, 5);
+}
+ipcMain.on('ov', (e, name, p) => {
+  if (!(alive(cmdV) && e.sender === cmdV.webContents)) return;
+  if (name === 'echo' && p) { const q = String(p); echoSearch(q).then(results => sendOv(cmdV, 'echo', { q, results })); }
+  else if (name === 'submit' && p && p.type === 'echo') {
+    const q = String(p.q || '');
+    activate(String(p.id)); openFind();
+    setTimeout(() => { sendOv(findV, 'prefill', { text: q }); const w = activeWC(); if (w && q) w.findInPage(q); }, 300);
+  }
+});
+
+// ---------- Dive: focus sessions that block distracting sites ----------
+const DIVE_DEFAULT = 'tiktok.com, instagram.com, facebook.com, x.com, twitter.com, snapchat.com, netflix.com, twitch.tv, reddit.com';
+function diveBlocked(url) {
+  if (!dive) return false;
+  let h = ''; try { h = new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch { return false; }
+  return (settings.diveBlock || DIVE_DEFAULT).split(',').map(x => x.trim().toLowerCase()).filter(Boolean).some(d => h === d || h.endsWith('.' + d));
+}
+function divePage(url) {
+  let host = url; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
+  const mins = dive ? Math.max(1, Math.ceil((dive.until - Date.now()) / 60000)) : 0;
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return `<!doctype html><meta charset=utf-8><title>Stay in the dive</title><style>
+body{margin:0;height:100vh;display:grid;place-items:center;font-family:"Segoe UI",system-ui,sans-serif;color:#f5f5f7;background:radial-gradient(800px 500px at 50% 30%,rgba(60,140,255,.35),transparent 70%),#050a14;text-align:center}
+.b{max-width:440px;padding:24px}.e{font-size:54px}h1{font-weight:650;font-size:26px;margin:14px 0 8px}p{opacity:.7;line-height:1.55}b{opacity:1}</style>
+<div class=b><div class=e>🐋</div><h1>You’re in a dive</h1><p><b>${esc(host)}</b> is blocked for about ${mins} more minute${mins > 1 ? 's' : ''}. Stay under — you’ve got this.</p><p style="opacity:.45;font-size:13px">End the dive from the sidebar if you really need to.</p></div>`;
+}
+function startDive(min = 25) {
+  clearTimeout(diveT);
+  dive = { until: Date.now() + min * 60000, total: min };
+  diveT = setTimeout(() => endDive(true), min * 60000);
+  toast(`Diving for ${min} minutes`); push();
+}
+function endDive(done) {
+  if (!dive) return;
+  clearTimeout(diveT); dive = null; push();
+  toast(done ? 'Dive complete — surface!' : 'Dive ended');
+  try { if (done && Notification.isSupported()) new Notification({ title: 'Orca', body: 'Dive complete. Nice focus.' }).show(); } catch {}
+}
+
+// ---------- updates ----------
+let autoUpdater = null, upd = { state: 'idle', msg: 'Click “Check for updates” to look for a new version.' };
+function setUpd(state, msg) { upd = { state, msg }; viewsAt(SETTINGS_URL).forEach(w => w.send('update:status', upd)); }
+function initUpdater() {
+  if (!app.isPackaged) return;
+  try { autoUpdater = require('electron-updater').autoUpdater; } catch { return; }
+  autoUpdater.autoDownload = true;
+  autoUpdater.on('checking-for-update', () => setUpd('checking', 'Checking for updates…'));
+  autoUpdater.on('update-available', i => setUpd('downloading', `Downloading Orca ${i.version}…`));
+  autoUpdater.on('update-not-available', () => setUpd('latest', 'Orca is up to date.'));
+  autoUpdater.on('download-progress', p => setUpd('downloading', `Downloading… ${Math.round(p.percent)}%`));
+  autoUpdater.on('update-downloaded', i => { setUpd('ready', `Orca ${i.version} is ready to install.`); toast('Update ready — open Settings to restart'); });
+  autoUpdater.on('error', err => { const m = String((err && err.message) || err); setUpd('error', /404|not found|cannot find|YOUR_GITHUB/i.test(m) ? 'No releases found yet. Put your GitHub username in package.json (build.publish.owner) and publish a release.' : 'Couldn’t check for updates right now.'); });
+  setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 20000);
+}
+function checkUpdates() {
+  if (!autoUpdater) return setUpd('dev', 'Updates work in the installed app. Build it with npm run dist.');
+  setUpd('checking', 'Checking for updates…');
+  autoUpdater.checkForUpdates().catch(() => setUpd('error', 'Couldn’t check for updates right now.'));
+}
+ipcMain.handle('update:state', e => (fromSettingsPage(e) ? upd : null));
+ipcMain.handle('update:check', e => { if (fromSettingsPage(e)) checkUpdates(); });
+ipcMain.handle('update:install', e => { if (fromSettingsPage(e) && autoUpdater && upd.state === 'ready') autoUpdater.quitAndInstall(); });
+
+// ---------- misc browser basics ----------
+const printPage = () => { const w = activeWC(); if (w) w.print(); };
+const toggleFullscreen = () => { if (win) win.setFullScreen(!win.isFullScreen()); };
+function makeDefault() { try { app.setAsDefaultProtocolClient('http'); app.setAsDefaultProtocolClient('https'); } catch {} shell.openExternal('ms-settings:defaultapps'); }
+ipcMain.handle('settings:defaultBrowser', e => { if (fromSettingsPage(e)) makeDefault(); });
+ipcMain.handle('settings:pickVideo', async e => {
+  if (!fromSettingsPage(e)) return null;
+  const r = await dialog.showOpenDialog(win, { title: 'Choose a new tab video', properties: ['openFile'], filters: [{ name: 'Video', extensions: ['mp4', 'webm', 'mov', 'm4v'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  settings.newtabVideo = r.filePaths[0]; settings.newtabBg = 'video'; saveSettings(); applySettings();
+  return path.basename(r.filePaths[0]);
+});
+
+// ---------- wiring (wrappers keep the older code untouched) ----------
+const _pageExtras = pageExtras;
+pageExtras = (wc, tab) => {
+  _pageExtras(wc, tab);
+  wc.on('did-start-navigation', (e, url, inPlace, isMain) => {
+    if (!isMain || inPlace) return;
+    blockedBy.set(wc.id, 0);
+    if (dive && diveBlocked(url)) { wc.stop(); wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(divePage(url))).catch(() => {}); }
+  });
+  wc.on('dom-ready', () => injectCosmetics(wc));
+};
+const _attachShortcuts = attachShortcuts;
+attachShortcuts = wc => {
+  _attachShortcuts(wc);
+  wc.on('before-input-event', (e, i) => {
+    if (i.type !== 'keyDown') return;
+    const c = i.control || i.meta, k = i.key.toLowerCase();
+    const run = fn => { e.preventDefault(); fn(); };
+    if (c && !i.shift && k === 'j') return run(openDownloads);
+    if (c && !i.shift && k === 'd') return run(toggleBookmark);
+    if (c && i.shift && k === 'o') return run(openBookmarks);
+    if (c && !i.shift && k === 'p') return run(printPage);
+    if (k === 'f11') return run(toggleFullscreen);
+  });
+};
+const EXTRA_ACTIONS = {
+  downloads: openDownloads, bookmarks: openBookmarks, bookmark: toggleBookmark, print: printPage, fullscreen: toggleFullscreen,
+  defaultbrowser: makeDefault, update: () => { openSettings(); setTimeout(checkUpdates, 500); },
+  dive: () => startDive(25), dive50: () => startDive(50), diveend: () => endDive(false),
+};
+const _cmdActions = cmdActions;
+cmdActions = () => [..._cmdActions(),
+  { name: 'downloads', label: 'Open downloads', hint: 'Ctrl+J' }, { name: 'bookmarks', label: 'Open bookmarks', hint: 'Ctrl+Shift+O' },
+  { name: 'bookmark', label: 'Bookmark this page', hint: 'Ctrl+D' }, { name: 'dive', label: 'Start a dive · 25 min focus', hint: '' },
+  { name: 'dive50', label: 'Start a long dive · 50 min focus', hint: '' }, { name: 'diveend', label: 'End dive', hint: '' },
+  { name: 'print', label: 'Print this page', hint: 'Ctrl+P' }, { name: 'fullscreen', label: 'Toggle full screen', hint: 'F11' },
+  { name: 'defaultbrowser', label: 'Make Orca your default browser', hint: '' }, { name: 'update', label: 'Check for updates', hint: '' }];
+const _runAction = runAction;
+runAction = name => (EXTRA_ACTIONS[name] ? EXTRA_ACTIONS[name]() : _runAction(name));
+const _sendOv = sendOv;
+sendOv = (v, name, payload) => {
+  if (v === cmdV && name === 'open' && payload) payload.bookmarks = (S.bookmarks || []).map(b => ({ url: b.url, title: b.title }));
+  return _sendOv(v, name, payload);
+};
+const _applySettings = applySettings;
+applySettings = function () { _applySettings(); if ((settings.adblock || 'standard') !== adMode) applyAdblock(); };
+actions.downloads = openDownloads; actions.bookmarks = openBookmarks; actions.bookmark = toggleBookmark; actions.diveEnd = () => endDive(false);
+
+function initExtras() {
+  S.perms = S.perms || {}; S.bookmarks = S.bookmarks || []; S.adTotal = S.adTotal || 0;
+  S.downloads = (S.downloads || []).map(d => (d.state === 'progress' ? { ...d, state: 'failed' } : d));
+  if (!S.podsIso) { S.spaces.forEach((s, i) => { if (i > 0) s.profile = s.id; }); S.podsIso = true; }
+  S.spaces.forEach(s => { if (!s.profile) s.profile = 'default'; });
+  setupSession(session.defaultSession);
+  S.spaces.filter(s => s.profile !== 'default').forEach(s => setupSession(session.fromPartition('persist:orca-' + s.profile)));
+  applyAdblock();
+  initUpdater();
+  const first = process.argv.slice(1).find(a => /^https?:\/\//i.test(a));
+  if (first) setTimeout(() => newTab(first), 900);
+}
+app.whenReady().then(initExtras);
+app.on('second-instance', (e, argv) => { const u = argv.find(a => /^https?:\/\//i.test(a)); if (u) newTab(u); });
+
+// =====================================================================
+// Orca Blocker: engine + per-site pause, tracking-link cleaning, strict third-party cookie blocking
+// =====================================================================
+const TRACK_RE = /^(utm_[a-z_]+|fbclid|gclid|gbraid|wbraid|msclkid|mc_eid|mc_cid|igshid|yclid|_hsenc|_hsmi|mkt_tok|ref_src|vero_id|oly_enc_id|oly_anon_id|scid)$/i;
+function stripTracking(url) {
+  try {
+    const u = new URL(url); let ch = false;
+    for (const k of [...u.searchParams.keys()]) if (TRACK_RE.test(k)) { u.searchParams.delete(k); ch = true; }
+    return ch ? u.toString() : url;
+  } catch { return url; }
+}
+const regDomain = h => { try { return require('tldts-experimental').getDomain(h) || h; } catch { return h.split('.').slice(-2).join('.'); } };
+const pageHostOf = d => {
+  try {
+    if (d.resourceType === 'mainFrame') return new URL(d.url).hostname;
+    const w = require('electron').webContents.fromId(d.webContentsId);
+    return w ? new URL(w.getURL()).hostname : '';
+  } catch { return ''; }
+};
+const siteAllowed = d => { const l = S.adAllow || []; return l.length > 0 && l.includes(pageHostOf(d)); };
+const SIGNIN_RE = /(^|\.)(google\.com|youtube\.com|gstatic\.com|googleapis\.com|microsoftonline\.com|live\.com|microsoft\.com|apple\.com|github\.com|facebook\.com|okta\.com|auth0\.com)$/;
+const thirdParty = d => { try { const p = pageHostOf(d), r = new URL(d.url).hostname; if (SIGNIN_RE.test(r) || SIGNIN_RE.test(p)) return false; return !!p && regDomain(p) !== regDomain(r); } catch { return false; } };
+netFilter = function (ses, blocker) {
+  ses.webRequest.onBeforeRequest({ urls: AD_URLS }, (d, cb) => {
+    if (d.resourceType === 'mainFrame') { const c = stripTracking(d.url); if (c !== d.url) return cb({ redirectURL: c }); }
+    if (siteAllowed(d)) return cb({});
+    blocker.onBeforeRequest(d, r => { if (r && (r.cancel || r.redirectURL)) countBlock(d.webContentsId); cb(r); });
+  });
+  ses.webRequest.onHeadersReceived({ urls: AD_URLS }, (d, cb) => {
+    if (siteAllowed(d)) return cb({});
+    if (adMode === 'strict' && d.responseHeaders && thirdParty(d)) {
+      const h = { ...d.responseHeaders };
+      for (const k of Object.keys(h)) if (k.toLowerCase() === 'set-cookie') delete h[k];
+      d = { ...d, responseHeaders: h };
+    }
+    blocker.onHeadersReceived(d, cb);
+  });
+};
+basicFilter = function (ses) {
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => {
+    if (d.resourceType === 'mainFrame') { const c = stripTracking(d.url); if (c !== d.url) return cb({ redirectURL: c }); }
+    let h = ''; try { h = new URL(d.url).hostname; } catch {}
+    const hit = d.resourceType !== 'mainFrame' && !siteAllowed(d) && BASIC_RE.test(h);
+    if (hit) countBlock(d.webContentsId);
+    cb({ cancel: hit });
+  });
+};
+const _injectCosmetics = injectCosmetics;
+injectCosmetics = wc => { try { if ((S.adAllow || []).includes(new URL(wc.getURL()).hostname)) return; } catch {} return _injectCosmetics(wc); };
+const _extraState = extraState;
+extraState = () => {
+  const o = _extraState(), w = activeWC();
+  let h = ''; try { if (w && /^https?:/.test(w.getURL())) h = new URL(w.getURL()).hostname; } catch {}
+  o.adSite = !h ? 'none' : (S.adAllow || []).includes(h) ? 'allowed' : adMode === 'off' ? 'off' : 'on';
+  return o;
+};
+actions.adToggleSite = () => {
+  const w = activeWC(); if (!w) return;
+  let h = ''; try { if (/^https?:/.test(w.getURL())) h = new URL(w.getURL()).hostname; } catch {}
+  if (!h) return;
+  S.adAllow = S.adAllow || [];
+  const i = S.adAllow.indexOf(h);
+  if (i >= 0) S.adAllow.splice(i, 1); else S.adAllow.push(h);
+  toast(i >= 0 ? `Orca Blocker is on for ${h}` : `Orca Blocker paused for ${h}`);
+  w.reload(); push();
+};
+
+// =====================================================================
+// Tab folders (per pod)
+// =====================================================================
+const folderOf = id => (S.folders || []).find(f => f.id === id);
+actions.folderToggle = id => { const f = folderOf(id); if (f) { f.open = f.open === false; push(); } };
+actions.folderRename = (id, name) => { const f = folderOf(id); if (f) { f.name = String(name).slice(0, 40); push(); } };
+actions.folderAdd = (tabId, folderId) => {
+  const t = findTab(tabId), f = folderOf(folderId);
+  if (!t || !f || t.kind === 'fav') return;
+  t.kind = f.kind; t.spaceId = f.spaceId; t.folderId = f.id;
+  if (f.kind === 'tab') delete t.pinUrl; else if (!t.pinUrl) t.pinUrl = t.url;
+  f.open = true; push();
+};
+actions.folderDelete = id => { S.folders = (S.folders || []).filter(f => f.id !== id); S.tabs.forEach(t => { if (t.folderId === id) delete t.folderId; }); push(); };
+actions.folderMenu = id => (!folderOf(id) ? [] : menuOut([
+  { label: 'Rename folder', click: () => activeUI().send('rename-folder', id) },
+  { type: 'separator' },
+  { label: 'Delete folder (keep tabs)', danger: true, click: () => actions.folderDelete(id) },
+]));
+actions.folderNew = tabId => {
+  const t = findTab(tabId);
+  if (!t || t.kind === 'fav') return null;
+  S.folders = S.folders || [];
+  const f = { id: uid(), spaceId: t.spaceId, kind: t.kind, name: 'New folder', open: true };
+  S.folders.push(f); t.folderId = f.id; push();
+  return f.id;
+};
+const _tabMenuF = actions.tabMenu;
+actions.tabMenu = id => {
+  const out = _tabMenuF(id), t = findTab(id);
+  if (!t || t.kind === 'fav') return out;
+  let n = 0;
+  const add = (label, fn) => { const k = 'x' + n++; MENU.set(k, fn); out.push({ id: k, label, enabled: true }); };
+  out.push({ sep: true });
+  (S.folders || []).filter(f => f.spaceId === t.spaceId && f.id !== t.folderId).slice(0, 6).forEach(f => add('Move to “' + f.name + '”', () => actions.folderAdd(id, f.id)));
+  add('New folder with this tab', () => { const f = actions.folderNew(id); if (f) activeUI().send('rename-folder', f); });
+  if (t.folderId) add('Remove from folder', () => { delete t.folderId; push(); });
+  return out;
+};
+
+// drop duplicate internal pages (settings, history, ...) left over from older versions
+app.whenReady().then(() => {
+  const seen = new Set();
+  S.tabs = S.tabs.filter(t => {
+    const m = /\/ui\/(settings|history|downloads|bookmarks)\.html/.exec(t.url || '');
+    if (!m) return true;
+    if (seen.has(m[1])) return false;
+    seen.add(m[1]); return true;
+  });
+});
+
+// top-right menu: everything that used to live in the bottom bar
+actions.mainMenu = () => menuOut([
+  { label: 'Downloads  ·  Ctrl+J', click: () => openDownloads() },
+  { label: 'Bookmarks  ·  Ctrl+Shift+O', click: () => openBookmarks() },
+  { label: 'History  ·  Ctrl+H', click: () => openHistory() },
+  { label: 'Settings  ·  Ctrl+,', click: () => openSettings() },
+  { type: 'separator' },
+  { label: 'Compact mode (auto-hide sidebar)', type: 'checkbox', checked: !!settings.autoHideSidebar, click: () => toggleSidebar() },
+  { label: 'Find in page  ·  Ctrl+F', click: () => openFind() },
+]);
+
+// keep the browser alive: log instead of crashing, recover dead tabs
+process.on('uncaughtException', err => { try { fs.appendFileSync(path.join(DATA_DIR, 'crash.log'), new Date().toISOString() + ' ' + ((err && err.stack) || err) + '\n'); } catch {} });
+process.on('unhandledRejection', () => {});
+const _pageExtrasSafe = pageExtras;
+pageExtras = (wc, tab) => {
+  _pageExtrasSafe(wc, tab);
+  wc.on('destroyed', () => { if (!(sleepingAt.get(tab) > Date.now() - 8000) && S.tabs.some(t => t.id === tab.id)) setImmediate(() => { try { closeTab(tab.id); } catch {} }); });
+  wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit') setTimeout(() => { try { if (!wc.isDestroyed()) wc.reload(); } catch {} }, 300); });
+};
+
+// ---- Google sign-in: Google rejects embedded Chromium, so present a Firefox identity on its sign-in hosts ----
+const GOOGLE_AUTH = /^https:\/\/accounts\.(google|youtube)\.com\//;
+const FF_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0';
+function addUaFix(ses) {
+  try {
+    ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => {
+      const h = { ...d.requestHeaders };
+      for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
+      h['User-Agent'] = FF_UA;
+      cb({ requestHeaders: h });
+    });
+  } catch {}
+}
+const _setupSessionUa = setupSession;
+setupSession = ses => { const first = !allSessions.has(ses); _setupSessionUa(ses); if (first) addUaFix(ses); };
+const _pageExtrasUa = pageExtras;
+pageExtras = (wc, tab) => {
+  _pageExtrasUa(wc, tab);
+  const chromeUa = wc.getUserAgent();
+  wc.on('did-start-navigation', (e, url, inPlace, isMain) => { if (isMain && !wc.isDestroyed()) wc.setUserAgent(GOOGLE_AUTH.test(url) ? FF_UA : chromeUa); });
+};
+
+// Google sign-in compatibility: accounts.* requests carry a plain Firefox identity with no Electron client hints
+const FIREFOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0';
+function googleCompat(ses) {
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => {
+    const h = { ...d.requestHeaders };
+    for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
+    h['User-Agent'] = FIREFOX_UA;
+    cb({ requestHeaders: h });
+  });
+}
+const _setupSessionG = setupSession;
+setupSession = ses => { const fresh = !allSessions.has(ses); _setupSessionG(ses); if (fresh) googleCompat(ses); };
+
+// ---------- Deep Trench (secret pod): in-memory session, no history, wiped when Orca closes ----------
+const _partitionFor = partitionFor;
+partitionFor = tab => { const sp = S.spaces.find(s => s.id === tab.spaceId); return sp && sp.secret ? 'orca-trench-' + sp.id : _partitionFor(tab); };
+const _addHistory = addHistory;
+addHistory = (url, title, space) => { const sp = S.spaces.find(s => s.id === space); if (sp && sp.secret) return; _addHistory(url, title, space); };
+const _deleteSpace = deleteSpace;
+deleteSpace = id => {
+  const sp = S.spaces.find(s => s.id === id);
+  _deleteSpace(id);
+  if (sp && sp.secret && !S.spaces.some(s => s.id === id)) { try { const ses = session.fromPartition('orca-trench-' + sp.id); ses.clearStorageData(); ses.clearCache(); } catch {} }
+};
+actions.newtrench = () => {
+  const id = uid();
+  S.spaces.push({ id, name: 'Deep Trench', color: '#0a1a33', icon: '🌑', profile: 'default', secret: true });
+  switchSpace(id);
+  toast('Deep Trench: nothing here is saved');
+};
+EXTRA_ACTIONS.trench = actions.newtrench;
+const _cmdActions2 = cmdActions;
+cmdActions = () => [..._cmdActions2(), { name: 'trench', label: 'New Deep Trench (secret pod)', hint: '' }];
+const _mainMenu2 = actions.mainMenu;
+actions.mainMenu = () => { const out = _mainMenu2(); MENU.set('tr1', () => actions.newtrench()); out.push({ sep: true }, { id: 'tr1', label: 'New Deep Trench (secret pod)', enabled: true }); return out; };
+app.whenReady().then(() => {
+  S.spaces = S.spaces.filter(s => !s.secret);
+  const ids = new Set(S.spaces.map(s => s.id));
+  S.tabs = S.tabs.filter(t => ids.has(t.spaceId));
+  S.folders = (S.folders || []).filter(f => ids.has(f.spaceId));
+  if (!ids.has(S.activeSpace)) S.activeSpace = S.spaces[0].id;
+});
+
+async function sendSnapPeek() {
+  const w = activeWC(), tv = views.get(S.activeTab);
+  if (settings.effects !== 'full' || !w || !tv || !alive(peek)) return;
+  try {
+    const img = await w.capturePage();
+    if (img.isEmpty()) return;
+    const b = tv.getBounds(), pb = peekBounds();
+    const data = 'data:image/jpeg;base64,' + img.resize({ width: Math.min(900, img.getSize().width) }).toJPEG(60).toString('base64');
+    peek.webContents.send('snap', { img: data, x: b.x - pb.x, y: b.y - pb.y, w: b.width, h: b.height });
+  } catch {}
+}
+const _showPeekSnap = showPeek;
+showPeek = f => { _showPeekSnap(f); sendSnapPeek(); };
+
+Object.assign(DEFAULTS, { oceanGlass: true });
+// =====================================================================
+// Orcword: password manager (encrypted with Windows DPAPI through safeStorage)
+// =====================================================================
+const { safeStorage } = require('electron');
+const ORCWORD_URL = pathToFileURL(path.join(__dirname, 'ui', 'orcword.html')).href;
+const PW_FILE = path.join(DATA_DIR, 'orcword.json');
+let pwList = null;
+const pwLoad = () => { if (!pwList) { try { pwList = JSON.parse(fs.readFileSync(PW_FILE, 'utf8')); } catch { pwList = []; } } return pwList; };
+const pwSave = () => fs.writeFile(PW_FILE, JSON.stringify(pwList || []), () => {});
+const pwEnc = t => safeStorage.encryptString(t).toString('base64');
+const pwDec = b => { try { return safeStorage.decryptString(Buffer.from(b, 'base64')); } catch { return ''; } };
+const isTabSender = e => [...views.values()].some(v => v.webContents === e.sender);
+const tabOfSender = e => S.tabs.find(t => { const v = views.get(t.id); return v && v.webContents === e.sender; });
+const originOf = e => { try { return new URL((e.senderFrame && e.senderFrame.url) || '').origin; } catch { return ''; } };
+function askPass(host, what, done) { permQ.push({ host, what, btns: ['Never', 'Not now', 'Save'], done }); if (!permCur) nextPerm(); }
+const _sendOvPw = sendOv;
+sendOv = (v, name, payload) => { if (v === permV && name === 'ask' && permCur) { if (permCur.btns) payload.btns = permCur.btns; if (permCur.what) payload.what = permCur.what; } return _sendOvPw(v, name, payload); };
+ipcMain.on('orcword:captured', (e, c) => {
+  if (!isTabSender(e) || !c || !c.user || !c.pass) return;
+  let origin = originOf(e);
+  if (!/^https?:/.test(origin) && /^https?:\/\//.test(c.origin || '')) { try { origin = new URL(c.origin).origin; } catch {} }
+  if (!/^https?:/.test(origin)) return;
+  if (!safeStorage.isEncryptionAvailable()) return toast('Orcword can\u2019t encrypt on this PC, so it can\u2019t save passwords');
+  const t = tabOfSender(e), sp = t && S.spaces.find(s => s.id === t.spaceId);
+  if (sp && sp.secret) return;
+  S.pwNever = S.pwNever || [];
+  if (S.pwNever.includes(origin)) return;
+  const list = pwLoad(), ex = list.find(x => x.origin === origin && x.user === c.user);
+  if (ex && pwDec(ex.pw) === c.pass) return;
+  askPass(new URL(origin).hostname, (ex ? 'Update' : 'Save') + ' password for ' + String(c.user).slice(0, 40) + '?', (ok, remember) => {
+    if (!ok && remember) { S.pwNever.push(origin); push(); return; }
+    if (!(ok && remember)) return;
+    if (ex) ex.pw = pwEnc(String(c.pass).slice(0, 500));
+    else list.unshift({ id: uid(), origin, user: String(c.user).slice(0, 200), pw: pwEnc(String(c.pass).slice(0, 500)), at: Date.now() });
+    pwSave(); toast('Saved to Orcword');
+  });
+});
+ipcMain.handle('orcword:lookup', e => (isTabSender(e) ? pwLoad().filter(x => x.origin === originOf(e)).map(x => ({ id: x.id, user: x.user })) : []));
+ipcMain.handle('orcword:get', (e, id) => { if (!isTabSender(e)) return null; const x = pwLoad().find(y => y.id === id && y.origin === originOf(e)); return x ? { user: x.user, pass: pwDec(x.pw) } : null; });
+const fromPw = e => /^file:.*\/ui\/orcword\.html/.test((e.senderFrame && e.senderFrame.url) || '');
+const pwById = id => pwLoad().find(y => y.id === id);
+ipcMain.handle('pw:list', e => (fromPw(e) ? pwLoad().map(x => ({ id: x.id, origin: x.origin, user: x.user, at: x.at })) : null));
+ipcMain.handle('pw:reveal', (e, id) => { const x = fromPw(e) && pwById(id); return x ? pwDec(x.pw) : null; });
+ipcMain.handle('pw:copy', (e, id) => {
+  const x = fromPw(e) && pwById(id); if (!x) return;
+  const p = pwDec(x.pw); clipboard.writeText(p); toast('Password copied. It clears in 30 seconds.');
+  setTimeout(() => { try { if (clipboard.readText() === p) clipboard.clear(); } catch {} }, 30000);
+});
+ipcMain.handle('pw:remove', (e, id) => { if (fromPw(e)) { pwList = pwLoad().filter(x => x.id !== id); pwSave(); } });
+ipcMain.handle('pw:add', (e, o) => {
+  if (!fromPw(e) || !o || !o.site || !o.user || !o.pass || !safeStorage.isEncryptionAvailable()) return false;
+  let origin = ''; try { origin = new URL(/^https?:/.test(o.site) ? o.site : 'https://' + o.site).origin; } catch { return false; }
+  pwLoad().unshift({ id: uid(), origin, user: String(o.user), pw: pwEnc(String(o.pass)), at: Date.now() }); pwSave(); return true;
+});
+const openOrcword = () => openInternal(ORCWORD_URL, 'Orcword');
+EXTRA_ACTIONS.orcword = openOrcword;
+const _cmdActions3 = cmdActions;
+cmdActions = () => [..._cmdActions3(), { name: 'orcword', label: 'Open Orcword (passwords)', hint: 'Ctrl+Shift+P' }];
+const _mainMenu3 = actions.mainMenu;
+actions.mainMenu = () => { const out = _mainMenu3(); MENU.set('ow1', openOrcword); out.push({ id: 'ow1', label: 'Orcword  ·  Ctrl+Shift+P', enabled: true }); return out; };
+const _attachShortcuts3 = attachShortcuts;
+attachShortcuts = wc => { _attachShortcuts3(wc); wc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && (i.control || i.meta) && i.shift && i.key.toLowerCase() === 'p') { e.preventDefault(); openOrcword(); } }); };
+
+// ---------- reader mode ----------
+const _rdSrc = require('fs').readFileSync(path.join(__dirname, 'reader-inject.js'), 'utf8');
+const toggleReader = async () => {
+  const w = activeWC(), t = findTab(S.activeTab);
+  if (!w || !t) return;
+  if (isInternal(t.url)) return toast('Reader works on web pages');
+  try { if (await w.executeJavaScript(_rdSrc) === 'empty') toast('No article found on this page'); }
+  catch { toast('Reader isn\u2019t available here'); }
+};
+EXTRA_ACTIONS.reader = toggleReader;
+const _cmdActionsRd = cmdActions;
+cmdActions = () => [..._cmdActionsRd(), { name: 'reader', label: 'Toggle reader mode', hint: 'Ctrl+Alt+R' }];
+const _attachShortcutsRd = attachShortcuts;
+attachShortcuts = wc => {
+  _attachShortcutsRd(wc);
+  wc.on('before-input-event', (e, i) => {
+    if (i.type === 'keyDown' && (i.control || i.meta) && i.alt && !i.shift && i.key.toLowerCase() === 'r') { e.preventDefault(); toggleReader(); }
+  });
+};
+
+// ---------- split view v2 · picture in picture · reader button ----------
+let shieldV = null, shieldT = 0, ratioT = 0;
+actions.splitRatio = clientX => {
+  if (!S.split || !win) return;
+  const [W] = win.getContentSize(), imm = settings.autoHideSidebar;
+  const x = imm ? 0 : Math.max(sideW, GAP), w = imm ? W : W - x - GAP;
+  S.splitRatio = Math.min(0.8, Math.max(0.2, (clientX - x - SGAP / 2) / (w - SGAP)));
+  layout();
+  clearTimeout(ratioT); ratioT = setTimeout(save, 300);
+};
+const endSplitDrag = () => { clearTimeout(shieldT); if (alive(shieldV)) shieldV.setVisible(false); };
+actions.splitDrag = () => {
+  if (!S.split || !win) return;
+  if (!alive(shieldV)) shieldV = makeOverlay('shield.html');
+  const [W, H] = win.getContentSize();
+  win.contentView.addChildView(shieldV);
+  shieldV.setBounds({ x: 0, y: 0, width: W, height: H });
+  shieldV.setVisible(true);
+  clearTimeout(shieldT); shieldT = setTimeout(endSplitDrag, 10000);
+};
+actions.splitDragEnd = endSplitDrag;
+actions.splitReset = () => { if (S.split) { S.splitRatio = 0.5; layout(); save(); } };
+ipcMain.on('ov', (e, name, p) => {
+  if (!alive(shieldV) || e.sender !== shieldV.webContents) return;
+  if (name === 'drag') actions.splitRatio(Number(p) || 0); else if (name === 'dragend') endSplitDrag();
+});
+// Ctrl+\ with no split: open a fresh tab next to this one and jump to the address bar
+toggleSplit = () => {
+  if (S.split) { S.split = null; layout(); push(); return; }
+  const prev = S.activeTab, pt = prev && findTab(prev);
+  if (!pt) return;
+  const t = newTab(null, { spaceId: pt.spaceId });
+  if (!t) return;
+  S.split = [prev, t.id]; ensureView(pt); layout(); push(); focusUrl();
+};
+
+const PIP_JS = `(async () => {
+  try {
+    if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return 'closed'; }
+    const vs = [...document.querySelectorAll('video')].filter(v => v.readyState > 0 && v.videoWidth > 0);
+    if (!vs.length) return 'none';
+    const score = v => { const r = v.getBoundingClientRect(); return (v.paused ? 0 : 1e9) + r.width * r.height; };
+    vs.sort((a, b) => score(b) - score(a));
+    const v = vs[0];
+    v.removeAttribute('disablePictureInPicture'); v.disablePictureInPicture = false;
+    await v.requestPictureInPicture();
+    return 'opened';
+  } catch (e) { return 'error'; }
+})()`;
+const togglePip = async () => {
+  const w = activeWC(); if (!w) return;
+  let res = 'none';
+  try {
+    for (const f of w.mainFrame.framesInSubtree) {
+      let r = 'none'; try { r = await f.executeJavaScript(PIP_JS, true); } catch { r = 'error'; }
+      if (r === 'opened' || r === 'closed') return;
+      if (r === 'error') res = 'error';
+    }
+  } catch { res = 'error'; }
+  toast(res === 'error' ? 'This video can\u2019t pop out' : 'No video found on this page');
+};
+actions.reader = toggleReader;
+actions.pip = togglePip;
+EXTRA_ACTIONS.pip = togglePip;
+const _cmdActionsPip = cmdActions;
+cmdActions = () => [..._cmdActionsPip(), { name: 'pip', label: 'Picture in picture', hint: 'Ctrl+Alt+P' }];
+const _attachShortcutsPip = attachShortcuts;
+attachShortcuts = wc => {
+  _attachShortcutsPip(wc);
+  wc.on('before-input-event', (e, i) => {
+    if (i.type === 'keyDown' && (i.control || i.meta) && i.alt && !i.shift && i.key.toLowerCase() === 'p') { e.preventDefault(); togglePip(); }
+  });
+};
+
+// ---------- Google sign-in v3: one consistent real-Chrome identity (UA header + client hints + JS) ----------
+const CH_FULL = process.versions.chrome, CH_MAJOR = CH_FULL.split('.')[0];
+const CHROME_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CH_MAJOR}.0.0.0 Safari/537.36`;
+function googleChrome(ses) {
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => {
+    const h = { ...d.requestHeaders };
+    for (const k of Object.keys(h)) if (/^(user-agent|sec-ch-ua(-.*)?)$/i.test(k)) delete h[k];
+    h['User-Agent'] = CHROME_UA;
+    h['sec-ch-ua'] = `"Chromium";v="${CH_MAJOR}", "Google Chrome";v="${CH_MAJOR}", "Not?A_Brand";v="99"`;
+    h['sec-ch-ua-mobile'] = '?0'; h['sec-ch-ua-platform'] = '"Windows"';
+    cb({ requestHeaders: h });
+  });
+}
+const _setupSessionGc = setupSession;
+setupSession = ses => { const fresh = !allSessions.has(ses); _setupSessionGc(ses); if (fresh) googleChrome(ses); };
+const _pageExtrasGc = pageExtras;
+pageExtras = (wc, tab) => {
+  _pageExtrasGc(wc, tab);
+  const normal = wc.getUserAgent();
+  wc.on('did-start-navigation', (e, url, inPlace, isMain) => { if (isMain && !wc.isDestroyed()) wc.setUserAgent(GOOGLE_AUTH.test(url) ? CHROME_UA : normal); });
+  wc.on('did-create-window', w2 => {
+    const w = w2.webContents, set = url => { try { w.setUserAgent(GOOGLE_AUTH.test(url) ? CHROME_UA : normal); } catch {} };
+    w.on('did-start-navigation', (e, url, inPlace, isMain) => { if (isMain) set(url); });
+    w.on('will-redirect', (e, url) => set(url));
+  });
+};
+
+// ---------- low-memory mode: sleep idle tabs, lighter Chromium ----------
+const sleepingAt = new WeakMap();
+Object.assign(DEFAULTS, { sleepMinutes: 30 });
+function sleepCheck() {
+  const mins = settings.sleepMinutes == null ? 30 : settings.sleepMinutes;
+  if (!mins || !win) return;
+  const limit = mins * 60000, now = Date.now(), vis = visibleIds();
+  let changed = false;
+  for (const t of S.tabs) {
+    if (vis.includes(t.id) || isInternal(t.url)) continue;
+    const v = views.get(t.id); if (!v || v.webContents.isDestroyed()) continue;
+    const wc = v.webContents;
+    if (wc.isCurrentlyAudible() || wc.isLoading() || wc.isDevToolsOpened() || now - (t.lastActive || now) < limit) continue;
+    sleepingAt.set(t, now); destroyView(t.id); changed = true;
+  }
+  if (changed) push();
+}
+setInterval(sleepCheck, 60 * 1000);
+if (require('os').totalmem() <= 6 * 1024 ** 3) app.commandLine.appendSwitch('process-per-site');
+
+Object.assign(DEFAULTS, { urlStyle: 'sidebar' });
+
+// ---------- URL island overlay: floats at the top edge and opens when you hover there ----------
+let islandV = null, islandShown = false, islandLeaveT = 0, islandSig = '', islandHideT = 0;
+const islandMode = () => settings.urlStyle === 'island' && (settings.hideControls || settings.autoHideSidebar);
+function islandRect() {
+  const [W] = win.getContentSize(), x0 = settings.autoHideSidebar ? 0 : sideW;
+  const w = Math.max(260, Math.min(520, W - x0 - 340)), cx = Math.round((x0 + W) / 2);
+  return { x: cx - Math.round(w / 2), y: 0, width: w, height: 54 };
+}
+function islandInfo(full) {
+  const t = findTab(S.activeTab), url = t ? t.url || '' : '';
+  const web = /^https?:/.test(url) && !isInternal(url);
+  let text = '', secure = false;
+  if (web) { try { const u = new URL(url); text = u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? u.pathname : ''); secure = u.protocol === 'https:'; } catch { text = url; } }
+  const o = { text, secure, web, dark: isDark() };
+  if (full) { try { o.starred = !!extraState().starred; } catch {} }
+  return o;
+}
+function showIsland() {
+  if (!alive(islandV)) islandV = makeOverlay('chrome.html', 'island');
+  clearTimeout(islandHideT);
+  win.contentView.addChildView(islandV);
+  islandV.setBounds(islandRect()); islandV.setVisible(true);
+  islandShown = true; islandSig = '';
+  sendOv(islandV, 'island', { show: true, ...islandInfo(true) });
+}
+function hideIsland() {
+  islandShown = false;
+  if (!alive(islandV)) return;
+  sendOv(islandV, 'island', { show: false });
+  clearTimeout(islandHideT);
+  islandHideT = setTimeout(() => { if (!islandShown && alive(islandV)) islandV.setVisible(false); }, 220);
+}
+setInterval(() => {
+  if (!win || win.isDestroyed()) return;
+  if (!islandMode()) { if (islandShown) hideIsland(); return; }
+  const p = screen.getCursorScreenPoint(), b = win.getContentBounds(), rx = p.x - b.x, ry = p.y - b.y, r = islandRect();
+  const inIsl = rx >= r.x && rx < r.x + r.width && ry >= 0 && ry <= r.height;
+  const inTop = win.isFocused() && rx >= 0 && rx < b.width && ry >= -8 && ry <= 8;
+  if (inTop || (islandShown && inIsl)) {
+    if (islandLeaveT) { clearTimeout(islandLeaveT); islandLeaveT = 0; }
+    if (!islandShown) showIsland();
+    else if (alive(islandV)) { const i = islandInfo(false), sg = JSON.stringify(i); if (sg !== islandSig) { islandSig = sg; sendOv(islandV, 'island', i); } }
+  } else if (islandShown && !islandLeaveT) {
+    islandLeaveT = setTimeout(() => { islandLeaveT = 0; hideIsland(); }, 380);
+  }
+}, 80);
+ipcMain.on('ov', (e, name) => {
+  if (!alive(islandV) || e.sender !== islandV.webContents) return;
+  if (name === 'open') { hideIsland(); focusUrl(); }
+  else if (name === 'star') { actions.bookmark(); setTimeout(() => { if (islandShown && alive(islandV)) sendOv(islandV, 'island', islandInfo(true)); }, 150); }
+  else if (name === 'reader') toggleReader();
+  else if (name === 'copy') actions.copyurl();
+});
+
+// ---------- app icon: window + taskbar (the taskbar button follows the relaunch icon on Windows) ----------
+function applyAppIcon() {
+  if (!win || win.isDestroyed()) return;
+  const ic = resolveIcon(), img = typeof ic === 'string' ? nativeImage.createFromPath(ic) : ic;
+  if (img && !img.isEmpty()) win.setIcon(img);
+  if (process.platform === 'win32' && typeof ic === 'string') {
+    try { win.setAppDetails({ appId: 'app.orca.browser', appIconPath: ic, appIconIndex: 0, relaunchCommand: `"${process.execPath}"` + (process.defaultApp ? ` "${app.getAppPath()}"` : ''), relaunchDisplayName: 'Orca' }); } catch {}
+  }
+}
