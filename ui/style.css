@@ -328,3 +328,10 @@ body.island #urlpill #starurl.hidden,body.island #urlpill #readerurl.hidden,body
 body.island-ov #urlpill{display:none}
 
 body.isl-up #topdrag{-webkit-app-region:no-drag}
+
+/* ---- snappier peek + general polish ---- */
+body.peek #bg,body.peek #sidebar{transform:translateX(-14px);transition:transform .14s cubic-bezier(.2,.8,.2,1),opacity .1s}
+button{transition:transform .1s ease,background-color .12s ease,opacity .12s ease}
+button:active{transform:scale(.97)}
+button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
