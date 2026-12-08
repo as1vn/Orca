@@ -14,6 +14,7 @@
   <button data-s="appearance" class="on">Appearance</button>
   <button data-s="browsing">Browsing</button>
   <button data-s="privacy">Privacy</button>
+  <button data-s="extras">Extras</button>
   <button data-s="shortcuts">Shortcuts</button>
   <button data-s="about">About</button>
 </nav>
@@ -32,7 +33,7 @@
       <div class="rng"><input type="range" min="220" max="360" step="10" data-key="sidebarWidth"><span id="o-sidebarWidth"></span></div></div>
     <div class="row"><div><b>Compact tabs</b><small>Tighter rows so more tabs fit.</small></div>
       <label class="sw"><input type="checkbox" data-key="compactTabs"><i></i></label></div>
-    <div class="row"><div><b>Address bar</b><small>Sidebar keeps the URL pill at the top of the sidebar. Island floats it at the top of the window and opens when you hover the top edge.</small></div>
+    <div class="row"><div><b>Address bar</b><small>Sidebar keeps the URL pill at the top of the sidebar. Island floats it at the top of the window: hover the top edge, click it and type right there (Ctrl+L too). Alt+Enter opens in a new tab, right-click for Copy clean link.</small></div>
       <div class="seg" data-key="urlStyle"><button data-v="sidebar">Sidebar</button><button data-v="island">Island</button></div></div>
     <div class="row"><div><b>Visual effects</b><small>Liquid glass refracts light and follows your cursor. Balanced is lighter, Off is the fastest.</small></div>
       <div class="seg" data-key="effects"><button data-v="full">Liquid glass</button><button data-v="balanced">Balanced</button><button data-v="off">Off</button></div></div>
@@ -108,6 +109,20 @@
   </div>
 </section>
 
+<section id="extras">
+  <h1>Extras</h1><p class="sub">All optional. Everything stays on this PC. Reload open tabs after changing.</p>
+  <div class="card"><div class="row"><div><b>Receipts</b><small>Keeps an encrypted copy of forms you submit. Skips fields that look like passwords or cards.</small></div><label class="sw"><input type="checkbox" data-key="xReceipts"><i></i></label></div>
+<div class="row"><div><b>Unlose</b><small>Brings back long text after a crash or reload.</small></div><label class="sw"><input type="checkbox" data-key="xUnlose"><i></i></label></div>
+<div class="row"><div><b>Trails</b><small>Remembers which page led you to which.</small></div><label class="sw"><input type="checkbox" data-key="xTrails"><i></i></label></div>
+<div class="row"><div><b>Freeze page</b><small>Save a page for offline reading: Ctrl+L, then “Freeze this page”.</small></div><label class="sw"><input type="checkbox" data-key="xFreeze"><i></i></label></div>
+<div class="row"><div><b>Download memory</b><small>Warns you about repeat downloads and remembers where files came from.</small></div><label class="sw"><input type="checkbox" data-key="xDownloads"><i></i></label></div>
+<div class="row"><div><b>Fine print</b><small>Points out renewals, trials and pre-ticked boxes. A hint, not a guarantee.</small></div><label class="sw"><input type="checkbox" data-key="xFinePrint"><i></i></label></div>
+<div class="row"><div><b>Data meter</b><small>Estimates how much data you use each day.</small></div><label class="sw"><input type="checkbox" data-key="xData"><i></i></label></div>
+<div class="row"><div><b>Daily data warning (MB)</b><small id="xmb"></small></div><input type="number" id="xcap" min="0" placeholder="Off" style="width:90px"></div></div>
+  <div class="colorctl"><button class="btn" data-x="receipts">Receipts</button><button class="btn" data-x="trails">Trails</button><button class="btn" data-x="frozen">Frozen pages</button><button class="btn" data-x="downloads">Downloads</button><button class="btn danger" id="xclear">Delete all</button></div>
+  <div class="card" id="xlist"></div>
+</section>
+
 <section id="about">
   <h1>About</h1><p class="sub">A calmer way to browse.</p>
   <div class="card about">
@@ -125,5 +140,6 @@
 </div>
 <script src="colorpicker.js"></script>
 <script src="settings.js"></script>
+<script src="extras.js"></script>
 </body>
 </html>

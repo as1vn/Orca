@@ -178,9 +178,9 @@ function render() {
   $('sidebar').classList.toggle('closed', !PEEK && !S.sidebar);
   $('showSide').classList.toggle('hidden', PEEK || S.sidebar);
   $('hide').title = PEEK ? 'Dock sidebar (Ctrl+B)' : 'Auto-hide sidebar (Ctrl+B)';
-  const island = !PEEK && st.urlStyle === 'island' && S.sidebar && !st.hideControls && !st.autoHideSidebar;
+  const island = !PEEK && st.urlStyle === 'island' && false;
   document.body.classList.toggle('island', island);
-  document.body.classList.toggle('island-ov', st.urlStyle === 'island' && (!!st.hideControls || !!st.autoHideSidebar));
+  document.body.classList.toggle('island-ov', st.urlStyle === 'island');
   const pill = $('urlpill');
   if (island && pill.parentElement !== document.body) document.body.append(pill);
   else if (!island && pill.parentElement === document.body) $('favs').before(pill);

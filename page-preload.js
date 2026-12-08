@@ -11,6 +11,7 @@ if (/\/ui\/settings\.html$/.test(here)) contextBridge.exposeInMainWorld('orcaSet
   onChange: cb => ipcRenderer.on('settings:changed', (_, s) => cb(s)),
   onUpdate: cb => ipcRenderer.on('update:status', (_, s) => cb(s)),
 });
+if (/\/ui\/settings\.html$/.test(here)) contextBridge.exposeInMainWorld('orcaExtras', { list: k => inv('x:list', k), open: (k, i) => inv('x:open', k, i), clear: () => inv('x:clear') });
 if (/\/newtab\.html$/.test(here)) contextBridge.exposeInMainWorld('orcaNewtab', { get: () => inv('newtab:get') });
 if (/\/ui\/history\.html$/.test(here)) contextBridge.exposeInMainWorld('orcaHistory', {
   get: () => inv('history:get'), remove: u => inv('history:remove', u), clear: () => inv('history:clear'), open: (u, n) => inv('history:open', u, n),
@@ -124,3 +125,41 @@ if (/^https?:$/.test(location.protocol)) {
   }, true);
   document.addEventListener('focusout', () => setTimeout(hide, 150), true);
 }
+
+// ---- Extras: receipts, unlose, fine print ----
+if (/^https?:$/.test(location.protocol)) addEventListener('DOMContentLoaded', async () => {
+  const on = await ipcRenderer.invoke('x:flags');
+  const SECRET = /pass|card|cc-|cvv|cvc|\bpin\b|otp|one-time|ssn|iban|account|token|secret/i;
+  const safe = el => !['password', 'hidden', 'file', 'submit', 'button'].includes(el.type) && !SECRET.test([el.name, el.id, el.autocomplete, el.getAttribute('aria-label'), el.placeholder].join(' ')) && !/(\d[ -]?){12,}/.test(el.value || '');
+  const idOf = el => el.name || el.id || el.getAttribute('aria-label') || '';
+  const box = (text, label, fn) => {
+    const d = document.createElement('div'), s = d.attachShadow({ mode: 'closed' });
+    d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647';
+    const w = document.createElement('div'); w.style.cssText = 'max-width:320px;padding:12px 14px;border-radius:14px;background:#1e1e26;color:#f5f5f7;font:13px/1.45 system-ui;box-shadow:0 12px 36px #0007'; w.textContent = text;
+    const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;margin-top:10px';
+    for (const [l, f] of [[label, fn], ['Dismiss']]) { if (!l) continue; const b = document.createElement('button'); b.textContent = l; b.style.cssText = 'border:0;border-radius:99px;padding:6px 12px;cursor:pointer'; b.onclick = () => { if (f) f(); d.remove(); }; row.append(b); }
+    w.append(row); s.append(w); document.documentElement.append(d);
+  };
+  if (on.receipts) document.addEventListener('submit', e => {
+    const f = e.target; if (f.method === 'get' || f.getAttribute('role') === 'search') return;
+    const out = [...f.elements].filter(el => idOf(el) && el.value && safe(el) && (!/checkbox|radio/.test(el.type) || el.checked)).map(el => [idOf(el), String(el.value).slice(0, 2000)]);
+    if (out.length) ipcRenderer.send('x:receipt', out);
+  }, true);
+  if (on.unlose) {
+    const long = el => el && idOf(el) && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type === 'text')) && safe(el);
+    let t; document.addEventListener('input', e => { const el = e.target; if (!long(el)) return; clearTimeout(t); t = setTimeout(() => { if (safe(el)) ipcRenderer.send('x:draft', idOf(el), el.value.length > 30 ? el.value : ''); }, 700); }, true);
+    document.addEventListener('focusin', async e => {
+      const el = e.target; if (!long(el) || el.value || el.dataset.orcaAsked) return; el.dataset.orcaAsked = 1;
+      const v = await ipcRenderer.invoke('x:getDraft', idOf(el));
+      if (v) box('Orca kept something you typed here: “' + v.slice(0, 80) + '…”', 'Restore', () => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    }, true);
+  }
+  if (on.fine && /checkout|subscri|sign.?up|register|pricing|billing|trial|payment/i.test(location.href + document.title)) setTimeout(() => {
+    const text = document.body.innerText, hits = [];
+    if (/auto(matically)?[ -]?renew|renews automatically|recurring (billing|payment|charge)/i.test(text)) hits.push('mentions auto-renewal');
+    if (/free trial/i.test(text)) hits.push('has a free trial (check when it starts charging)');
+    if (/non[ -]?refundable|no refunds/i.test(text)) hits.push('mentions no refunds');
+    if (document.querySelector('input[type=checkbox][checked]')) hits.push('has a pre-ticked box');
+    if (hits.length) box('Check the fine print: this page ' + hits.join(', ') + '.');
+  }, 1500);
+});

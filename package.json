@@ -1,7 +1,7 @@
 {
   "name": "orca",
   "productName": "Orca",
-  "version": "1.10.1",
+  "version": "1.10.0",
   "description": "Orca - a calmer browser",
   "main": "main.js",
   "scripts": {
@@ -16,14 +16,15 @@
     "electron-updater": "^6.3.9"
   },
   "devDependencies": {
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron": "^45.6.1",
+    "electron-builder": "^26.0.0"
   },
   "build": {
     "appId": "app.orca.browser",
     "productName": "Orca",
     "files": [
       "main.js",
+      "features.js",
       "preload.js",
       "page-preload.js",
       "reader-inject.js",
@@ -56,7 +57,7 @@
       "icon": "icon.ico"
     },
     "nsis": {
-      "artifactName": "Orca-Setup.${ext}",
+      "artifactName": "Orca-Setup.exe",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
@@ -70,7 +71,8 @@
       {
         "provider": "github",
         "owner": "as1vn",
-        "repo": "Orca"
+        "repo": "Orca",
+        "releaseType": "release"
       }
     ],
     "asarUnpack": [

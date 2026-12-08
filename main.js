@@ -149,7 +149,6 @@ function ensureView(tab) {
     if (disposition === 'new-window' && features) return { action: 'allow', overrideBrowserWindowOptions: { parent: win, width: 520, height: 720, autoHideMenuBar: true, backgroundColor: '#ffffff', icon: resolveIcon(), webPreferences: { preload: path.join(__dirname, 'page-preload.js'), sandbox: true, contextIsolation: true } } };
     newTab(url, { spaceId: tab.spaceId }); return { action: 'deny' };
   });
-  wc.on('did-create-window', (w2, dd) => { try { w2.webContents.setUserAgent(/^https:\/\/accounts\.(google|youtube)\.com\//.test((dd && dd.url) || '') ? FF_UA : wc.getUserAgent()); } catch {} });
   wc.on('will-navigate', (e, url) => {
     if (url.startsWith('https://orca.invalid/search')) {
       e.preventDefault();
@@ -1012,7 +1011,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   if (S.maximized) win.maximize();
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { win.show(); try { applyAppIcon(); } catch {} });
   sideW = settings.autoHideSidebar ? 0 : settings.sidebarWidth;
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   win.on('resize', () => {
@@ -1336,9 +1335,15 @@ function initUpdater() {
   autoUpdater.on('update-available', i => setUpd('downloading', `Downloading Orca ${i.version}…`));
   autoUpdater.on('update-not-available', () => setUpd('latest', 'Orca is up to date.'));
   autoUpdater.on('download-progress', p => setUpd('downloading', `Downloading… ${Math.round(p.percent)}%`));
-  autoUpdater.on('update-downloaded', i => { setUpd('ready', `Orca ${i.version} is ready to install.`); toast('Update ready — open Settings to restart'); });
-  autoUpdater.on('error', err => { const m = String((err && err.message) || err); setUpd('error', /404|not found|cannot find|YOUR_GITHUB/i.test(m) ? 'No releases found yet. Put your GitHub username in package.json (build.publish.owner) and publish a release.' : 'Couldn’t check for updates right now.'); });
-  setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 20000);
+  autoUpdater.on('update-downloaded', i => {
+    setUpd('ready', `Orca ${i.version} is ready to install.`);
+    dialog.showMessageBox(win, { type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1, message: `Orca ${i.version} is downloaded`, detail: 'Restart to finish updating. If you pick Later, it installs when you quit.' })
+      .then(r => { if (r.response === 0) autoUpdater.quitAndInstall(true, true); });
+  });
+  autoUpdater.on('error', err => { const m = String((err && err.message) || err); setUpd('error', /404|not found|cannot find|YOUR_GITHUB/i.test(m) ? 'No releases found yet. Put your GitHub username in package.json (build.publish.owner) and publish a release.' : 'Update failed: ' + m.split('\n')[0].slice(0, 160)); });
+  const check = () => { if (upd.state !== 'ready' && upd.state !== 'downloading') autoUpdater.checkForUpdates().catch(() => {}); };
+  setTimeout(check, 8000);
+  setInterval(check, 4 * 60 * 60 * 1000);
 }
 function checkUpdates() {
   if (!autoUpdater) return setUpd('dev', 'Updates work in the installed app. Build it with npm run dist.');
@@ -1347,7 +1352,7 @@ function checkUpdates() {
 }
 ipcMain.handle('update:state', e => (fromSettingsPage(e) ? upd : null));
 ipcMain.handle('update:check', e => { if (fromSettingsPage(e)) checkUpdates(); });
-ipcMain.handle('update:install', e => { if (fromSettingsPage(e) && autoUpdater && upd.state === 'ready') autoUpdater.quitAndInstall(); });
+ipcMain.handle('update:install', e => { if (fromSettingsPage(e) && autoUpdater && upd.state === 'ready') autoUpdater.quitAndInstall(true, true); });
 
 // ---------- misc browser basics ----------
 const printPage = () => { const w = activeWC(); if (w) w.print(); };
@@ -1564,40 +1569,6 @@ pageExtras = (wc, tab) => {
   wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit') setTimeout(() => { try { if (!wc.isDestroyed()) wc.reload(); } catch {} }, 300); });
 };
 
-// ---- Google sign-in: Google rejects embedded Chromium, so present a Firefox identity on its sign-in hosts ----
-const GOOGLE_AUTH = /^https:\/\/accounts\.(google|youtube)\.com\//;
-const FF_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0';
-function addUaFix(ses) {
-  try {
-    ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => {
-      const h = { ...d.requestHeaders };
-      for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
-      h['User-Agent'] = FF_UA;
-      cb({ requestHeaders: h });
-    });
-  } catch {}
-}
-const _setupSessionUa = setupSession;
-setupSession = ses => { const first = !allSessions.has(ses); _setupSessionUa(ses); if (first) addUaFix(ses); };
-const _pageExtrasUa = pageExtras;
-pageExtras = (wc, tab) => {
-  _pageExtrasUa(wc, tab);
-  const chromeUa = wc.getUserAgent();
-  wc.on('did-start-navigation', (e, url, inPlace, isMain) => { if (isMain && !wc.isDestroyed()) wc.setUserAgent(GOOGLE_AUTH.test(url) ? FF_UA : chromeUa); });
-};
-
-// Google sign-in compatibility: accounts.* requests carry a plain Firefox identity with no Electron client hints
-const FIREFOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0';
-function googleCompat(ses) {
-  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => {
-    const h = { ...d.requestHeaders };
-    for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
-    h['User-Agent'] = FIREFOX_UA;
-    cb({ requestHeaders: h });
-  });
-}
-const _setupSessionG = setupSession;
-setupSession = ses => { const fresh = !allSessions.has(ses); _setupSessionG(ses); if (fresh) googleCompat(ses); };
 
 // ---------- Deep Trench (secret pod): in-memory session, no history, wiped when Orca closes ----------
 const _partitionFor = partitionFor;
@@ -1804,6 +1775,9 @@ attachShortcuts = wc => {
 // ---------- Google sign-in v3: one consistent real-Chrome identity (UA header + client hints + JS) ----------
 const CH_FULL = process.versions.chrome, CH_MAJOR = CH_FULL.split('.')[0];
 const CHROME_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CH_MAJOR}.0.0.0 Safari/537.36`;
+// one identity everywhere: changing the UA mid-navigation makes Chromium reload the page
+app.userAgentFallback = CHROME_UA;
+if (process.platform === 'win32') app.setAppUserModelId('app.orca.browser');
 function googleChrome(ses) {
   ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => {
     const h = { ...d.requestHeaders };
@@ -1816,18 +1790,6 @@ function googleChrome(ses) {
 }
 const _setupSessionGc = setupSession;
 setupSession = ses => { const fresh = !allSessions.has(ses); _setupSessionGc(ses); if (fresh) googleChrome(ses); };
-const _pageExtrasGc = pageExtras;
-pageExtras = (wc, tab) => {
-  _pageExtrasGc(wc, tab);
-  const normal = wc.getUserAgent();
-  wc.on('did-start-navigation', (e, url, inPlace, isMain) => { if (isMain && !wc.isDestroyed()) wc.setUserAgent(GOOGLE_AUTH.test(url) ? CHROME_UA : normal); });
-  wc.on('did-create-window', w2 => {
-    const w = w2.webContents, set = url => { try { w.setUserAgent(GOOGLE_AUTH.test(url) ? CHROME_UA : normal); } catch {} };
-    w.on('did-start-navigation', (e, url, inPlace, isMain) => { if (isMain) set(url); });
-    w.on('will-redirect', (e, url) => set(url));
-  });
-};
-
 // ---------- low-memory mode: sleep idle tabs, lighter Chromium ----------
 const sleepingAt = new WeakMap();
 Object.assign(DEFAULTS, { sleepMinutes: 30 });
@@ -1851,8 +1813,8 @@ if (require('os').totalmem() <= 6 * 1024 ** 3) app.commandLine.appendSwitch('pro
 Object.assign(DEFAULTS, { urlStyle: 'sidebar' });
 
 // ---------- URL island overlay: floats at the top edge and opens when you hover there ----------
-let islandV = null, islandShown = false, islandLeaveT = 0, islandSig = '', islandHideT = 0;
-const islandMode = () => settings.urlStyle === 'island' && (settings.hideControls || settings.autoHideSidebar);
+let islandOpen = false, islandV = null, islandShown = false, islandLeaveT = 0, islandSig = '', islandHideT = 0;
+const islandMode = () => settings.urlStyle === 'island';
 function islandRect() {
   const [W] = win.getContentSize(), x0 = settings.autoHideSidebar ? 0 : sideW;
   const w = Math.max(260, Math.min(520, W - x0 - 340)), cx = Math.round((x0 + W) / 2);
@@ -1863,11 +1825,14 @@ function islandInfo(full) {
   const web = /^https?:/.test(url) && !isInternal(url);
   let text = '', secure = false;
   if (web) { try { const u = new URL(url); text = u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? u.pathname : ''); secure = u.protocol === 'https:'; } catch { text = url; } }
-  const o = { text, secure, web, dark: isDark() };
+  const w = activeWC(), o = { text, secure, web, dark: isDark(), loading: !!(w && w.isLoading()), canBack: !!(w && w.navigationHistory.canGoBack()), canFwd: !!(w && w.navigationHistory.canGoForward()), blocked: w ? (blockedBy.get(w.id) || 0) : 0 };
   if (full) { try { o.starred = !!extraState().starred; } catch {} }
   return o;
 }
+// Windows lets a drag region underneath swallow clicks on overlay views, so switch it off while the pill is up
+const islandDrag = off => { if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`document.body.classList.toggle('isl-up', ${!!off})`).catch(() => {}); };
 function showIsland() {
+  islandDrag(true);
   if (!alive(islandV)) islandV = makeOverlay('chrome.html', 'island');
   clearTimeout(islandHideT);
   win.contentView.addChildView(islandV);
@@ -1877,6 +1842,7 @@ function showIsland() {
 }
 function hideIsland() {
   islandShown = false;
+  islandDrag(false);
   if (!alive(islandV)) return;
   sendOv(islandV, 'island', { show: false });
   clearTimeout(islandHideT);
@@ -1884,7 +1850,8 @@ function hideIsland() {
 }
 setInterval(() => {
   if (!win || win.isDestroyed()) return;
-  if (!islandMode()) { if (islandShown) hideIsland(); return; }
+  if (!islandMode()) { islandOpen = false; if (islandShown) hideIsland(); return; }
+  if (islandOpen) return;
   const p = screen.getCursorScreenPoint(), b = win.getContentBounds(), rx = p.x - b.x, ry = p.y - b.y, r = islandRect();
   const inIsl = rx >= r.x && rx < r.x + r.width && ry >= 0 && ry <= r.height;
   const inTop = win.isFocused() && rx >= 0 && rx < b.width && ry >= -8 && ry <= 8;
@@ -1898,18 +1865,125 @@ setInterval(() => {
 }, 80);
 ipcMain.on('ov', (e, name) => {
   if (!alive(islandV) || e.sender !== islandV.webContents) return;
-  if (name === 'open') { hideIsland(); focusUrl(); }
+  if (name === 'open' || name === 'expand') expandIsland();
   else if (name === 'star') { actions.bookmark(); setTimeout(() => { if (islandShown && alive(islandV)) sendOv(islandV, 'island', islandInfo(true)); }, 150); }
   else if (name === 'reader') toggleReader();
-  else if (name === 'copy') actions.copyurl();
+  else if (name === 'copy') { actions.copyurl(); sendOv(islandV, 'island', { flash: 'Copied link' }); }
 });
 
 // ---------- app icon: window + taskbar (the taskbar button follows the relaunch icon on Windows) ----------
+// Windows draws the taskbar icon from the app's shortcuts, so those have to be rewritten too
+function icoFor(ic) {
+  const dir = path.join(DATA_DIR, 'shortcut-icons'); fs.mkdirSync(dir, { recursive: true });
+  let data;
+  if (typeof ic === 'string') data = fs.readFileSync(ic);
+  else {
+    const png = ic.resize({ width: 256, height: 256 }).toPNG(), h = Buffer.alloc(22);
+    h.writeUInt16LE(1, 2); h.writeUInt16LE(1, 4); h.writeUInt16LE(1, 10); h.writeUInt16LE(32, 12); h.writeUInt32LE(png.length, 14); h.writeUInt32LE(22, 18);
+    data = Buffer.concat([h, png]);
+  }
+  // a new file name per image gets past the Windows icon cache
+  const out = path.join(dir, crypto.createHash('sha1').update(data).digest('hex').slice(0, 12) + '.ico');
+  if (!fs.existsSync(out)) fs.writeFileSync(out, data);
+  return out;
+}
+function syncShortcuts(ic) {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const roam = app.getPath('appData'), icon = icoFor(ic);
+  for (const p of [path.join(app.getPath('desktop'), 'Orca.lnk'), path.join(roam, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Orca.lnk'), path.join(roam, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar', 'Orca.lnk')]) {
+    try {
+      if (!fs.existsSync(p)) continue;
+      const l = shell.readShortcutLink(p);
+      if (l.target.toLowerCase() === process.execPath.toLowerCase() && l.icon !== icon) shell.writeShortcutLink(p, 'update', { target: l.target, icon, iconIndex: 0, appUserModelId: 'app.orca.browser' });
+    } catch {}
+  }
+}
 function applyAppIcon() {
   if (!win || win.isDestroyed()) return;
   const ic = resolveIcon(), img = typeof ic === 'string' ? nativeImage.createFromPath(ic) : ic;
   if (img && !img.isEmpty()) win.setIcon(img);
+  try { syncShortcuts(ic); } catch {}
   if (process.platform === 'win32' && typeof ic === 'string') {
     try { win.setAppDetails({ appId: 'app.orca.browser', appIconPath: ic, appIconIndex: 0, relaunchCommand: `"${process.execPath}"` + (process.defaultApp ? ` "${app.getAppPath()}"` : ''), relaunchDisplayName: 'Orca' }); } catch {}
   }
 }
+
+// ---------- island v2: type right in the pill (Arc / Blanc style) ----------
+const cleanUrl = u => { try { const x = new URL(u); [...x.searchParams.keys()].forEach(k => { if (/^(utm_.*|fbclid|gclid|dclid|msclkid|mc_eid|mc_cid|igshid|yclid|_hsenc|_hsmi|ref_src|si)$/i.test(k)) x.searchParams.delete(k); }); return x.href; } catch { return u; } };
+function expandIsland() {
+  if (!win || !islandMode()) return;
+  if (!islandShown) showIsland();
+  if (!alive(islandV)) return;
+  closeCmd(); closeFind();
+  const r = islandRect(), cur = findTab(S.activeTab);
+  const spaceName = id => (S.spaces.find(s => s.id === id) || {}).name || '';
+  islandOpen = true; clearTimeout(islandLeaveT); islandLeaveT = 0; clearTimeout(islandHideT);
+  const [W, H] = win.getContentSize();
+  win.contentView.addChildView(islandV);
+  islandV.setBounds({ x: 0, y: 0, width: W, height: H });
+  sendOv(islandV, 'expand', {
+    cx: r.x + r.width / 2, dark: isDark(), engine: ENGINE_NAMES[settings.searchEngine] || 'Google',
+    text: cur && !isInternal(cur.url) ? cur.url : '',
+    tabs: S.tabs.filter(t => t.url !== NEWTAB).map(t => ({ id: t.id, title: t.title, url: t.url.startsWith(SETTINGS_URL) ? 'orca://settings' : t.url.startsWith(HISTORY_URL) ? 'orca://history' : t.url, favicon: t.favicon, space: t.kind === 'fav' ? 'Favourites' : spaceName(t.spaceId) })),
+    history: S.history.filter(h => (h.space || S.spaces[0].id) === S.activeSpace).slice(0, 200).map(h => ({ url: h.url, title: h.title })),
+    actions: cmdActions(),
+  });
+  islandV.webContents.focus();
+}
+function collapseIsland(hideToo) {
+  islandOpen = false;
+  if (!alive(islandV)) return;
+  sendOv(islandV, 'collapse', {});
+  setTimeout(() => { if (!islandOpen && alive(islandV)) islandV.setBounds(islandRect()); if (hideToo && !islandOpen) hideIsland(); }, 220);
+  const w = activeWC(); if (w) w.focus();
+}
+const _focusUrlIsl = focusUrl;
+focusUrl = () => { if (islandMode()) expandIsland(); else _focusUrlIsl(); };
+ipcMain.on('ov', (e, name, p) => {
+  if (!alive(islandV) || e.sender !== islandV.webContents) return;
+  if (name === 'collapse') collapseIsland(false);
+  else if (name === 'isubmit' && p) {
+    collapseIsland(true);
+    if (p.type === 'tab') activate(String(p.id));
+    else if (p.type === 'action') runAction(String(p.name));
+    else if (p.type === 'url') {
+      const text = String(p.text || '').trim(); if (!text) return;
+      if (p.newTab || !S.activeTab) newTab(normalize(text)); else navigate(text);
+    }
+  } else if (name === 'nav') {
+    const w = activeWC(); if (!w) return;
+    if (p === 'back') w.navigationHistory.goBack(); else if (p === 'fwd') w.navigationHistory.goForward(); else w.reload();
+  } else if (name === 'ictx') {
+    const t = findTab(S.activeTab), url = t ? t.url : '', web = /^https?:/.test(url);
+    Menu.buildFromTemplate([
+      { label: 'Copy link', enabled: web, click: () => { clipboard.writeText(url); sendOv(islandV, 'island', { flash: 'Copied link' }); } },
+      { label: 'Copy clean link', enabled: web, click: () => { clipboard.writeText(cleanUrl(url)); sendOv(islandV, 'island', { flash: 'Copied clean link' }); } },
+      { type: 'separator' },
+      { label: 'Paste and go', click: () => { const x = clipboard.readText().trim(); if (x) { collapseIsland(true); navigate(x); } } },
+    ]).popup({ window: win });
+  }
+});
+
+// ---------- Extras (optional features, see features.js) ----------
+Object.assign(DEFAULTS, { xReceipts: false, xData: false, xDataCap: 0, xUnlose: false, xTrails: false, xFreeze: false, xDownloads: false, xFinePrint: false });
+const extras = require('./features')({ app, ipcMain, session, safeStorage, shell, dir: DATA_DIR, settings: () => settings, tabOf: tabOfSender, isSecret: t => !!(S.spaces.find(s => s.id === t.spaceId) || {}).secret, fromSettings: fromSettingsPage, toast, openTab: u => newTab(u), activeWC });
+const _pageExtrasX = pageExtras;
+pageExtras = (wc, tab) => { _pageExtrasX(wc, tab); extras.trail(wc, tab); };
+EXTRA_ACTIONS.freeze = extras.freeze;
+const _cmdActionsX = cmdActions;
+cmdActions = () => [..._cmdActionsX(), { name: 'freeze', label: 'Freeze this page', hint: '' }];
+
+// ---------- welcome tour (first run) and what's new (after an update) ----------
+const TOUR_URL = require('url').pathToFileURL(path.join(__dirname, 'ui', 'tour.html')).href;
+const SEEN_FILE = path.join(DATA_DIR, 'seen-version.txt');
+const hadOrca = fs.existsSync(SETTINGS_FILE); // read before this launch writes anything
+function maybeTour() {
+  let seen = ''; try { seen = fs.readFileSync(SEEN_FILE, 'utf8'); } catch {}
+  if (seen === app.getVersion()) return;
+  newTab(TOUR_URL + (seen || hadOrca ? '#new' : '#tour'));
+  try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(SEEN_FILE, app.getVersion()); } catch {}
+}
+app.whenReady().then(() => setTimeout(maybeTour, 2500));
+EXTRA_ACTIONS.tour = () => newTab(TOUR_URL + '#tour');
+const _cmdActionsT = cmdActions;
+cmdActions = () => [..._cmdActionsT(), { name: 'tour', label: 'Show the Orca tour', hint: '' }];

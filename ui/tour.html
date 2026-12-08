@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Welcome to Orca</title><style>
+:root{color-scheme:light dark;--bg:#f4f5f9;--card:#fff;--tx:#17181d;--mut:#666a75}
+@media(prefers-color-scheme:dark){:root{--bg:#111217;--card:#1c1e26;--tx:#f3f4f7;--mut:#a2a6b3}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--tx);font:15px/1.55 "Segoe UI",system-ui,sans-serif}
+main{width:min(520px,90vw);background:var(--card);border-radius:22px;padding:32px;box-shadow:0 20px 60px #0003}
+h1{margin:0 0 14px;font-size:26px}ul{padding-left:18px;min-height:170px}li{margin:10px 0}li span{color:var(--mut)}
+footer{display:flex;justify-content:space-between;align-items:center;color:var(--mut)}
+button{border:0;border-radius:99px;padding:9px 18px;margin-left:8px;cursor:pointer;font:inherit}#next{background:#3b6df6;color:#fff}
+</style></head><body><main><h1 id="h"></h1><ul id="l"></ul><footer><span id="n"></span><div><button id="back">Back</button><button id="next">Next</button></div></footer></main>
+<script>
+const tour = [
+  ['Welcome to Orca', [['Pods', 'separate spaces for your tabs. Switch with Ctrl+1–9.'], ['Glance', 'Alt+click a link to peek at it.'], ['Dive', 'block distracting sites while you focus.']]],
+  ['Your address bar', [['Island', 'turn it on in Settings → Address bar, then hover the top edge. Ctrl+L opens it.'], ['Clean links', 'right-click the Island to copy a link without trackers.'], ['Shortcuts', 'the full list is in Settings → Shortcuts.']]],
+  ['Orca keeps the receipts', [['Receipts and Unlose', 'keep what you submit and rescue what you type.'], ['Trails and Download memory', 'remember where pages and files came from.'], ['Freeze page', 'save a page to read offline.']]],
+  ['You’re in control', [['Fine print and Data meter', 'spot renewal terms and estimate your data use.'], ['All optional', 'these extras are off until you switch them on in Settings → Extras.']]]
+];
+const news = [['What’s new in Orca', [['Extras', 'Receipts, Unlose, Trails, Freeze page, Download memory, Fine print and Data meter. Switch them on in Settings → Extras.'], ['Fixes', 'changes to the Island, Google sign-in, app icons and updates.'], ['Newer engine', 'Orca now runs on Electron 45.']]]];
+const pages = location.hash === '#new' ? news : tour;
+let i = 0;
+const show = () => {
+  h.textContent = pages[i][0];
+  l.replaceChildren(...pages[i][1].map(([a, b]) => { const li = document.createElement('li'), s = document.createElement('b'), t = document.createElement('span'); s.textContent = a; t.textContent = ' · ' + b; li.append(s, t); return li; }));
+  n.textContent = pages.length > 1 ? (i + 1) + ' of ' + pages.length : '';
+  back.hidden = !i; next.textContent = i < pages.length - 1 ? 'Next' : 'Start browsing';
+};
+back.onclick = () => { i--; show(); };
+next.onclick = () => { if (i < pages.length - 1) { i++; show(); } else location.replace('../newtab.html'); };
+show();
+</script></body></html>

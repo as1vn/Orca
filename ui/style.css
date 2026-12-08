@@ -326,3 +326,5 @@ body.island #urlpill:hover #starurl,body.island #urlpill:hover #readerurl,body.i
 body.island #urlpill:hover #shield{display:flex;height:22px}
 body.island #urlpill #starurl.hidden,body.island #urlpill #readerurl.hidden,body.island #urlpill #copyurl.hidden,body.island #urlpill #shield.hidden{display:none}
 body.island-ov #urlpill{display:none}
+
+body.isl-up #topdrag{-webkit-app-region:no-drag}
