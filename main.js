@@ -274,19 +274,20 @@ function hidePeek() {
 // hover the left edge to reveal, move away to hide
 setInterval(() => {
   if (!win || win.isDestroyed() || !settings.autoHideSidebar || fsTab) return;
+  ensurePeek(); // loaded ahead of time so the first hover is instant
   const p = screen.getCursorScreenPoint(), b = win.getContentBounds();
   const rx = p.x - b.x, ry = p.y - b.y;
   const inWin = rx >= 0 && ry >= 0 && rx < b.width && ry < b.height;
   if (!peekOpen) {
-    if (inWin && win.isFocused() && rx <= 6 && ry >= TOPY()) showPeek(false);
+    if (inWin && win.isFocused() && rx <= 10 && ry >= TOPY()) showPeek(false);
     return;
   }
   const focused = peek && !peek.webContents.isDestroyed() && peek.webContents.isFocused();
   const near = inWin && rx <= settings.sidebarWidth + 16;
   if (!near && !focused) {
-    if (!peekLeaveT) peekLeaveT = setTimeout(() => { peekLeaveT = null; hidePeek(); }, 280);
+    if (!peekLeaveT) peekLeaveT = setTimeout(() => { peekLeaveT = null; hidePeek(); }, 220);
   } else if (peekLeaveT) { clearTimeout(peekLeaveT); peekLeaveT = null; }
-}, 80);
+}, 30);
 
 // ---------- tabs ----------
 function activate(id) {

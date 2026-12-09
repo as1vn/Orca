@@ -230,15 +230,36 @@ function render() {
   }));
 
   $('spaceName').textContent = (sp.icon ? sp.icon + '  ' : '') + sp.name + (sp.secret ? '  ·  secret' : '');
-  fill('spaces', [...S.spaces.map(s => {
+  const MAXP = 4, extra = S.spaces.slice(MAXP), moreOn = extra.some(s => s.id === sp.id);
+  closeMore();
+  if (extra.length) {
+    moreBtn.className = 'dot more' + (moreOn ? ' on' : ''); moreBtn.title = extra.length + ' more pod' + (extra.length > 1 ? 's' : '');
+    moreBtn.onclick = e => { e.stopPropagation(); if (!morePanel.classList.contains('open')) openMore(extra, sp.id); else closeMore(); };
+  }
+  fill('spaces', [...S.spaces.slice(0, MAXP).map(s => {
     const b = el('button', 'dot' + (s.id === sp.id ? ' on' : '') + (s.icon ? ' emo' : ''));
     if (s.icon) b.textContent = s.icon; else b.style.background = `linear-gradient(135deg, ${gradFrom(s.color).join(',')})`;
     b.title = s.name;
     b.onclick = () => act('space', s.id);
     b.oncontextmenu = e => { e.preventDefault(); openMenu(e, 'spaceMenu', s.id); };
     return b;
-  }), addBtn, trenchBtn]);
+  }), ...(extra.length ? [moreBtn] : []), addBtn, trenchBtn]);
 }
+
+const moreBtn = el('button', 'dot more'); moreBtn.textContent = '•••';
+const morePanel = el('div'); morePanel.id = 'morePods'; document.body.append(morePanel);
+function closeMore() { morePanel.classList.remove('open'); }
+function openMore(list, activeId) {
+  morePanel.replaceChildren(...list.map(s => {
+    const b = el('button', 'pm' + (s.id === activeId ? ' on' : '')), d = el('i');
+    if (s.icon) d.textContent = s.icon; else d.style.background = `linear-gradient(135deg, ${gradFrom(s.color).join(',')})`;
+    b.append(d, el('span', '', s.name)); b.onclick = () => { closeMore(); act('space', s.id); };
+    b.oncontextmenu = e => { e.preventDefault(); closeMore(); openMenu(e, 'spaceMenu', s.id); };
+    return b;
+  }));
+  morePanel.classList.add('open');
+}
+document.addEventListener('click', closeMore); addEventListener('blur', closeMore);
 
 let wheelT = 0;
 $('spaces').onwheel = e => {
