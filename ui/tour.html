@@ -11,11 +11,11 @@ button{border:0;border-radius:99px;padding:9px 18px;margin-left:8px;cursor:point
 <script>
 const tour = [
   ['Welcome to Orca', [['Pods', 'separate spaces for your tabs. Switch with Ctrl+1–9.'], ['Glance', 'Alt+click a link to peek at it.'], ['Dive', 'block distracting sites while you focus.']]],
-  ['Your address bar', [['Island', 'turn it on in Settings → Address bar, then hover the top edge. Ctrl+L opens it.'], ['Clean links', 'right-click the Island to copy a link without trackers.'], ['Shortcuts', 'the full list is in Settings → Shortcuts.']]],
+  ['Your address bar', [['Spotlight', 'press Ctrl+K or Ctrl+L to search, jump between tabs, switch pods and run actions.'], ['Full page', 'no sidebar or toolbar, so websites get the whole window.'], ['Shortcuts', 'the full list is in Settings → Shortcuts.']]],
   ['Orca keeps the receipts', [['Receipts and Unlose', 'keep what you submit and rescue what you type.'], ['Trails and Download memory', 'remember where pages and files came from.'], ['Freeze page', 'save a page to read offline.']]],
   ['You’re in control', [['Fine print and Data meter', 'spot renewal terms and estimate your data use.'], ['All optional', 'these extras are off until you switch them on in Settings → Extras.']]]
 ];
-const news = [['What’s new in Orca', [['Faster sidebar', 'the auto-hide sidebar now appears almost instantly.'], ['More pods', 'past four pods, the ••• button holds the rest.'], ['Smoother feel', 'buttons respond when pressed, and reduced-motion settings are respected.']]]];
+const news = [['What’s new in Orca', [['Spotlight does more', 'create and switch pods, close tabs, do quick maths and control the page from Ctrl+K.'], ['Orca Hunt', 'lost your connection? Play the offline game, or search “game” in Spotlight.'], ['Lighter and quicker', 'less running in the background.']]]];
 const pages = location.hash === '#new' ? news : tour;
 let i = 0;
 const show = () => {

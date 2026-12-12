@@ -273,7 +273,7 @@ function hidePeek() {
 }
 // hover the left edge to reveal, move away to hide
 setInterval(() => {
-  if (!win || win.isDestroyed() || !settings.autoHideSidebar || fsTab) return;
+  if (!win || win.isDestroyed() || !settings.autoHideSidebar || fsTab || settings.spotlight !== false) return;
   ensurePeek(); // loaded ahead of time so the first hover is instant
   const p = screen.getCursorScreenPoint(), b = win.getContentBounds();
   const rx = p.x - b.x, ry = p.y - b.y;
@@ -466,7 +466,7 @@ function syncOverlay() {
 }
 function applySettings() {
   nativeTheme.themeSource = settings.theme;
-  if (settings.autoHideSidebar) ensurePeek(); else hidePeek();
+  if (settings.autoHideSidebar && settings.spotlight === false) ensurePeek(); else hidePeek();
   if (peekOpen && peek) peek.setBounds(peekBounds());
   syncSidebar();
   syncOverlay();
@@ -825,7 +825,7 @@ function openCmd(mode) {
     text: mode === 'current' && cur && !isInternal(cur.url) ? cur.url : '',
     tabs: S.tabs.filter(t => t.url !== NEWTAB).map(t => ({ id: t.id, title: t.title, url: t.url.startsWith(SETTINGS_URL) ? 'orca://settings' : t.url.startsWith(HISTORY_URL) ? 'orca://history' : t.url, favicon: t.favicon, space: t.kind === 'fav' ? 'Favourites' : spaceName(t.spaceId) })),
     history: S.history.filter(h => (h.space || S.spaces[0].id) === S.activeSpace).slice(0, 200).map(h => ({ url: h.url, title: h.title })),
-    actions: cmdActions(),
+    actions: cmdActions(), activeSpace: S.activeSpace, pods: S.spaces.map(s => ({ id: s.id, name: s.name, n: S.tabs.filter(t => t.spaceId === s.id).length })),
   });
   cmdV.webContents.focus();
   sendSnap(cmdV);
@@ -1037,7 +1037,7 @@ function createWindow() {
   attachShortcuts(win.webContents);
   win.webContents.once('did-finish-load', () => {
     syncOverlay();
-    if (settings.autoHideSidebar) ensurePeek();
+    if (settings.autoHideSidebar && settings.spotlight === false) ensurePeek();
     const cur = findTab(S.activeTab) ||
       S.tabs.filter(t => t.spaceId === S.activeSpace && t.kind !== 'fav').sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0))[0];
     cur ? activate(cur.id) : newTab();
@@ -1815,7 +1815,7 @@ Object.assign(DEFAULTS, { urlStyle: 'sidebar' });
 
 // ---------- URL island overlay: floats at the top edge and opens when you hover there ----------
 let islandOpen = false, islandV = null, islandShown = false, islandLeaveT = 0, islandSig = '', islandHideT = 0;
-const islandMode = () => settings.urlStyle === 'island';
+const islandMode = () => settings.urlStyle === 'island' && settings.spotlight === false;
 function islandRect() {
   const [W] = win.getContentSize(), x0 = settings.autoHideSidebar ? 0 : sideW;
   const w = Math.max(260, Math.min(520, W - x0 - 340)), cx = Math.round((x0 + W) / 2);
@@ -1927,7 +1927,7 @@ function expandIsland() {
     text: cur && !isInternal(cur.url) ? cur.url : '',
     tabs: S.tabs.filter(t => t.url !== NEWTAB).map(t => ({ id: t.id, title: t.title, url: t.url.startsWith(SETTINGS_URL) ? 'orca://settings' : t.url.startsWith(HISTORY_URL) ? 'orca://history' : t.url, favicon: t.favicon, space: t.kind === 'fav' ? 'Favourites' : spaceName(t.spaceId) })),
     history: S.history.filter(h => (h.space || S.spaces[0].id) === S.activeSpace).slice(0, 200).map(h => ({ url: h.url, title: h.title })),
-    actions: cmdActions(),
+    actions: cmdActions(), activeSpace: S.activeSpace, pods: S.spaces.map(s => ({ id: s.id, name: s.name, n: S.tabs.filter(t => t.spaceId === s.id).length })),
   });
   islandV.webContents.focus();
 }
@@ -1988,3 +1988,55 @@ app.whenReady().then(() => setTimeout(maybeTour, 2500));
 EXTRA_ACTIONS.tour = () => newTab(TOUR_URL + '#tour');
 const _cmdActionsT = cmdActions;
 cmdActions = () => [..._cmdActionsT(), { name: 'tour', label: 'Show the Orca tour', hint: '' }];
+
+// ---------- Spotlight layout: no sidebar, no island, the page gets the whole window ----------
+const spot = () => settings.spotlight !== false;
+const _applySpot = applySettings;
+applySettings = function () { if (spot()) settings.autoHideSidebar = true; _applySpot(); };
+app.whenReady().then(() => { if (settings.spotlight === undefined) settings.spotlight = true; if (spot()) applySettings(); });
+const _cmdActionsS = cmdActions;
+cmdActions = () => [
+  { name: 'closetab', label: 'Close this tab', hint: 'Ctrl+W' },
+  ...S.spaces.filter(s => s.id !== S.activeSpace).map(s => ({ name: 'space:' + s.id, label: 'Switch to pod: ' + s.name, hint: '' })),
+  ..._cmdActionsS(),
+];
+const _runActionS = runAction;
+runAction = name => {
+  name = String(name);
+  if (name.startsWith('space:') && S.spaces.some(s => s.id === name.slice(6))) return switchSpace(name.slice(6));
+  if (name === 'closetab') return closeTab(S.activeTab);
+  _runActionS(name);
+};
+
+// Spotlight does what the sidebar did: pods, tab closing, page controls, quick answers
+const _runActionP = runAction;
+runAction = name => {
+  name = String(name); const arg = name.slice(name.indexOf(':') + 1).slice(0, 200);
+  if (name.startsWith('newpod:')) return actions.newspace(arg.slice(0, 24), '', '', false);
+  if (name.startsWith('renamepod:')) return actions.editspace(S.activeSpace, arg.slice(0, 24));
+  if (name.startsWith('closetabid:') && findTab(arg)) return closeTab(arg);
+  if (name.startsWith('copy:')) return require('electron').clipboard.writeText(arg);
+  if (name === 'cleanlink') { const t = findTab(S.activeTab); if (t && /^https?:/.test(t.url)) { require('electron').clipboard.writeText(stripTracking(t.url)); toast('Clean link copied'); } return; }
+  if (name === 'back' || name === 'forward' || name === 'reload') return actions[name]();
+  _runActionP(name);
+};
+const _cmdActionsP = cmdActions;
+cmdActions = () => [..._cmdActionsP(), { name: 'back', label: 'Go back', hint: 'Alt+←' }, { name: 'forward', label: 'Go forward', hint: 'Alt+→' }, { name: 'reload', label: 'Reload page', hint: 'Ctrl+R' }, { name: 'cleanlink', label: 'Copy clean link (no trackers)', hint: '' }];
+
+// ---------- offline game, lighter startup ----------
+app.commandLine.appendSwitch('disable-features', 'Translate,MediaRouter,OptimizationHints');
+const OFFLINE_URL = require('url').pathToFileURL(path.join(__dirname, 'ui', 'offline.html')).href;
+const _pageExtrasO = pageExtras;
+pageExtras = (wc, tab) => {
+  _pageExtrasO(wc, tab);
+  wc.on('did-fail-load', (e, code, d, url, isMain) => { if (isMain && (code === -106 || (code === -105 && !require('electron').net.isOnline()))) wc.loadURL(OFFLINE_URL + '#' + encodeURIComponent(url)).catch(() => {}); });
+};
+const _runActionO = runAction;
+runAction = name => (name === 'game' ? newTab(OFFLINE_URL + '#play') : _runActionO(name));
+const _cmdActionsO = cmdActions;
+cmdActions = () => [..._cmdActionsO(), { name: 'game', label: 'Play Orca Hunt (offline game)', hint: '' }];
+
+// Esc always works while Spotlight is open, wherever the focus is: first clears the text, then closes
+app.on('web-contents-created', (e, wc) => wc.on('before-input-event', (ev, i) => {
+  if (cmdOpen && i.type === 'keyDown' && i.key === 'Escape' && alive(cmdV)) { ev.preventDefault(); cmdV.webContents.send('ov-esc'); }
+}));
