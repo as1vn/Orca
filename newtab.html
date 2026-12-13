@@ -12,9 +12,11 @@ input{width:100%;padding:17px 26px;border-radius:999px;border:1px solid rgba(255
 input::placeholder{color:rgba(255,255,255,.62);font-weight:400}
 input:focus{border-color:rgba(255,255,255,.6);background:rgba(255,255,255,.2);transform:scale(1.025)}
 @keyframes enter{from{opacity:0;transform:translate(-50%,-47%) scale(.97);filter:blur(10px)}}
+.hint{margin-top:18px;font-size:12.5px;color:rgba(255,255,255,.5);animation:hintIn .8s .6s both}kbd{padding:1px 6px;border:1px solid rgba(255,255,255,.25);border-radius:5px;font:inherit;font-size:11.5px}
+@keyframes hintIn{from{opacity:0;transform:translateY(4px)}}
 </style>
 <canvas id=c></canvas><video id=v muted loop autoplay playsinline></video><div id=veil></div>
-<div class=w><img class=logo src="icon.png" alt=""><input id=q autofocus placeholder="Search or enter address" autocomplete=off spellcheck=false></div>
+<div class=w><img class=logo src="icon.png" alt=""><input id=q autofocus placeholder="Search or enter address" autocomplete=off spellcheck=false><div class=hint>Press <kbd>Ctrl</kbd> <kbd>K</kbd> for Spotlight</div></div>
 <script>
 const $=id=>document.getElementById(id);
 const cv=$('c'),ctx=cv.getContext('2d');let W,H;
@@ -37,7 +39,7 @@ function waves(t){
   });
   ctx.restore();
 }
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduce=false;
 let last=0;function loop(now){if(!reduce)requestAnimationFrame(loop);if(now-last<33)return;last=now;waves(now/1000)}
 (async()=>{
   try{const r=window.orcaNewtab&&await orcaNewtab.get();

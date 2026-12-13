@@ -14,11 +14,39 @@ function render() {
     const fav = document.createElement('span'); fav.className = 'fav'; const l = document.createElement('span'); l.className = 'letter'; l.textContent = (host(p.origin)[0] || '?').toUpperCase(); l.style.background = `hsl(${hue(host(p.origin))} 55% 46%)`; fav.append(l);
     const tx = document.createElement('div'); tx.className = 'tx'; const b = document.createElement('b'); b.textContent = host(p.origin); const sm = document.createElement('small'); sm.textContent = p.user; const pw = document.createElement('div'); pw.className = 'pw'; pw.textContent = '••••••••••'; tx.append(b, sm, pw);
     let shown = false;
-    r.append(fav, tx, btn(IC.eye, 'Show / hide', async () => { shown = !shown; pw.textContent = shown ? (await orcaPass.reveal(p.id)) : '••••••••••'; }), btn(IC.copy, 'Copy password', () => orcaPass.copy(p.id)), btn(IC.x, 'Delete', async () => { await orcaPass.remove(p.id); load(); }));
+    r.append(fav, tx, btn(IC.eye, 'Show / hide', async () => { shown = !shown; pw.textContent = shown ? (await orcaPass.reveal(p.id)) : '••••••••••'; }), btn(IC.copy, 'Copy password', () => { orcaPass.copy(p.id); window.pageToast && pageToast('Copied. It clears from your clipboard in 30 seconds.'); }), btn(IC.x, 'Delete', async () => { await orcaPass.remove(p.id); load(); }));
     card.append(r);
   });
 }
-async function load() { all = (await orcaPass.list()) || []; render(); }
+const mk = (tag, cls, txt) => { const x = document.createElement(tag); if (cls) x.className = cls; if (txt) x.textContent = txt; return x; };
+function paintBar(st) {
+  const bar = $('lockbar'); bar.replaceChildren();
+  if (!st.configured) {
+    const t = mk('div', 'lt'); t.append(mk('b', '', 'Add a master password'), mk('small', '', 'Right now Windows is the only lock, so anyone using your Windows account can read these. A master password adds a second lock.'));
+    const b = mk('button', 'btn', 'Set up'); b.onclick = () => form(false); bar.append(t, b); return;
+  }
+  const t = mk('div', 'lt'); t.append(mk('b', '', 'Master password is on'), mk('small', '', 'Orcword locks itself after 10 idle minutes.'));
+  const lk = mk('button', 'btn', 'Lock now'); lk.onclick = async () => { await orcaPass.lock(); load(); };
+  const ch = mk('button', 'btn', 'Change'); ch.onclick = () => form(true);
+  const rm = mk('button', 'btn danger', 'Remove'); rm.onclick = async () => { if (confirm('Remove the master password? Your passwords will only be protected by Windows again.')) { const ok = await orcaPass.removeMaster(); window.pageToast && pageToast(ok ? 'Master password removed' : 'Could not remove it'); load(); } };
+  bar.append(t, lk, ch, rm);
+}
+function form() {
+  const bar = $('lockbar'); bar.replaceChildren();
+  const a = mk('input', 'txt'), b = mk('input', 'txt'), go = mk('button', 'btn', 'Save'), no = mk('button', 'btn', 'Cancel'), err = mk('small', 'err');
+  a.type = b.type = 'password'; a.placeholder = 'New master password (8+ characters)'; b.placeholder = 'Type it again';
+  go.onclick = async () => { if (a.value !== b.value) { err.textContent = 'The two passwords do not match.'; return; } const r = await orcaPass.setMaster(a.value); if (r === true) { window.pageToast && pageToast('Master password saved. Do not forget it, it cannot be recovered.'); load(); } else err.textContent = r === 'short' ? 'Use at least 8 characters.' : 'Could not set it. Unlock first if it is already on.'; };
+  no.onclick = load; bar.append(a, b, go, no, err); a.focus();
+}
+async function load() {
+  const st = await orcaPass.status(); paintBar(st);
+  const locked = st.configured && !st.unlocked;
+  $('lockscreen').hidden = !locked; document.querySelector('.card.add').hidden = locked; $('q').hidden = locked; $('list').hidden = locked;
+  if (locked) { all = []; $('mp').focus(); return; }
+  all = (await orcaPass.list()) || []; render();
+}
+async function tryUnlock() { const ok = await orcaPass.unlock($('mp').value); $('mp').value = ''; $('mpErr').textContent = ok ? '' : 'That is not the master password.'; if (ok) load(); }
+$('mpGo').onclick = tryUnlock; $('mp').onkeydown = e => { if (e.key === 'Enter') tryUnlock(); };
 $('q').oninput = render;
 $('addBtn').onclick = async () => { const ok = await orcaPass.add({ site: $('site').value.trim(), user: $('user').value.trim(), pass: $('pass').value }); if (ok) { $('site').value = $('user').value = $('pass').value = ''; load(); } };
 addEventListener('focus', load); load();

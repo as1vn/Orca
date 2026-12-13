@@ -18,7 +18,32 @@ const calc = q => {
   const expr = () => { let v = term(); while (t[p] === '+' || t[p] === '-') { const o = t[p++], r = term(); v = o === '+' ? v + r : v - r; } return v; };
   try { const v = expr(); return p === t.length && Number.isFinite(v) ? String(Math.round(v * 1e10) / 1e10) : null; } catch { return null; }
 };
-let rowEls = [];
+let rowEls = [], cat = 'all', hist = -1;
+const U = { m: ['l', 1], meter: ['l', 1], km: ['l', 1000], kilometer: ['l', 1000], cm: ['l', .01], mm: ['l', .001], mi: ['l', 1609.344], mile: ['l', 1609.344], ft: ['l', .3048], foot: ['l', .3048], feet: ['l', .3048], in: ['l', .0254], inch: ['l', .0254], yd: ['l', .9144], yard: ['l', .9144], kg: ['w', 1], g: ['w', .001], lb: ['w', .45359237], pound: ['w', .45359237], oz: ['w', .028349523], ounce: ['w', .028349523], l: ['v', 1], liter: ['v', 1], litre: ['v', 1], ml: ['v', .001], gal: ['v', 3.785411784], gallon: ['v', 3.785411784], mph: ['s', .44704], kmh: ['s', .277778], 'km/h': ['s', .277778], 'm/s': ['s', 1], c: ['t'], f: ['t'], k: ['t'] };
+const unitKey = u => { u = u.toLowerCase().replace('°', ''); return U[u] ? u : U[u.replace(/s$/, '')] ? u.replace(/s$/, '') : null; };
+function convert(q) {
+  const m = q.match(/^(-?[\d.,]+)\s*([a-z°/]+)\s+(?:in|to)\s+([a-z°/]+)$/i); if (!m) return null;
+  const v = parseFloat(m[1].replace(/,/g, '')), a = unitKey(m[2]), b = unitKey(m[3]); if (!isFinite(v) || !a || !b || U[a][0] !== U[b][0]) return null;
+  let r;
+  if (U[a][0] === 't') { const c = a === 'c' ? v : a === 'f' ? (v - 32) * 5 / 9 : v - 273.15; r = b === 'c' ? c : b === 'f' ? c * 9 / 5 + 32 : c + 273.15; }
+  else r = v * U[a][1] / U[b][1];
+  const n = Math.abs(r) >= 100 ? Math.round(r * 100) / 100 : Math.round(r * 10000) / 10000;
+  return { ans: n.toLocaleString('en-US', { maximumFractionDigits: 4 }) + ' ' + m[3].replace('°', '°'), sub: m[1] + ' ' + m[2] + ' = ' };
+}
+const TZ = { lagos: 'Africa/Lagos', abuja: 'Africa/Lagos', accra: 'Africa/Accra', nairobi: 'Africa/Nairobi', cairo: 'Africa/Cairo', johannesburg: 'Africa/Johannesburg', london: 'Europe/London', paris: 'Europe/Paris', berlin: 'Europe/Berlin', madrid: 'Europe/Madrid', rome: 'Europe/Rome', dubai: 'Asia/Dubai', delhi: 'Asia/Kolkata', mumbai: 'Asia/Kolkata', beijing: 'Asia/Shanghai', shanghai: 'Asia/Shanghai', tokyo: 'Asia/Tokyo', sydney: 'Australia/Sydney', 'new york': 'America/New_York', nyc: 'America/New_York', chicago: 'America/Chicago', toronto: 'America/Toronto', 'los angeles': 'America/Los_Angeles', la: 'America/Los_Angeles', utc: 'UTC', gmt: 'UTC' };
+function offset(tz, ts) { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(ts)).map(x => [x.type, +x.value])); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ts; }
+function zoneTime(q) {
+  const m = q.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+([a-z ]+?)\s+(?:in|to)\s+([a-z ]+)$/i); if (!m) return null;
+  const from = TZ[m[4].toLowerCase()], to = TZ[m[5].toLowerCase()]; if (!from || !to) return null;
+  let h = +m[1], mi = +(m[2] || 0); if (m[3]) { h = h % 12 + (m[3].toLowerCase() === 'pm' ? 12 : 0); } if (h > 23 || mi > 59) return null;
+  const now = new Date(), g = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), h, mi), inst = g - offset(from, g);
+  const fmt = (tz, d) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true, weekday: 'short' }).format(d);
+  return { ans: fmt(to, inst), sub: fmt(from, inst) + ' in ' + m[4] + ' = ' };
+}
+const STOP = /^(this|the|a|an|your|to|of)$/i;
+const initials = l => l.replace(/\(.*\)/, '').split(/\s+/).filter(w => w && !STOP.test(w)).slice(0, 2).map(w => w[0]).join('').toLowerCase();
+const want = c => cat === 'all' || cat === c;
+const recents = () => { try { return JSON.parse(localStorage.getItem('orcaRecent') || '[]'); } catch { return []; } };
 const hl = (el, text) => {
   const q = $('q').value.trim().toLowerCase(), i = q ? text.toLowerCase().indexOf(q) : -1;
   if (i < 0) { el.textContent = text; return; }
@@ -27,38 +52,72 @@ const hl = (el, text) => {
 function build(raw) {
   const q = raw.trim(), s = q.toLowerCase(), out = [], add = (sec, o) => out.push({ ...o, sec });
   const hit = x => !s || ((x.title || x.name || x.label || '') + ' ' + (x.url || '')).toLowerCase().includes(s);
-  const r = calc(q); if (r !== null) add('Answer', { t: 'action', name: 'copy:' + r, label: r, sub: q + ' · Enter copies the answer', ic: 'bolt' });
-  if (q) add('Top hit', looksUrl(q) ? { t: 'url', text: q, label: q, sub: 'Open address', ic: 'go' } : { t: 'url', text: q, label: q, sub: 'Search ' + data.engine, ic: 'search' });
-  let m = q.match(/^(?:new )?pod\s+(.{1,24})$/i); if (m) add('Pods', { t: 'action', name: 'newpod:' + m[1], label: 'Create pod “' + m[1] + '”', sub: 'New pod', ic: 'bolt' });
-  m = q.match(/^rename(?: this)?(?: pod)?(?: to)?\s+(.{1,24})$/i); if (m) add('Pods', { t: 'action', name: 'renamepod:' + m[1], label: 'Rename this pod to “' + m[1] + '”', sub: 'Pod', ic: 'bolt' });
-  (data.pods || []).filter(hit).slice(0, 6).forEach(p => add('Pods', { t: 'action', name: 'space:' + p.id, label: p.name, sub: p.n + (p.n === 1 ? ' tab' : ' tabs'), tag: p.id === data.activeSpace ? 'Current' : 'Switch', ic: 'go' }));
-  data.tabs.filter(hit).slice(0, 8).forEach(t => add('Tabs', { t: 'tab', id: t.id, label: t.title || t.url, sub: t.url, tag: t.space, fav: t.favicon, ic: 'go' }));
-  (data.bookmarks || []).filter(b => s && hit(b)).slice(0, 4).forEach(b => add('Bookmarks', { t: 'url', text: b.url, label: b.title || b.url, sub: b.url, ic: 'star' }));
-  if (echoFor === q) echo.forEach(e => add('Inside your tabs', { t: 'echo', id: e.id, q, label: e.title || e.url, sub: e.snippet, tag: e.n + (e.n === 1 ? ' match' : ' matches'), fav: e.favicon, ic: 'search' }));
-  if (s) data.history.filter(h => hit(h) && !data.tabs.some(t => t.url === h.url)).slice(0, 4).forEach(h => add('History', { t: 'url', text: h.url, label: h.title || h.url, sub: h.url, ic: 'clock' }));
-  data.actions.filter(a => !s || a.label.toLowerCase().includes(s)).slice(0, s ? 5 : 16).forEach(a => add('Actions', { t: 'action', name: a.name, label: a.label, sub: 'Action', tag: a.hint, ic: 'bolt' }));
+  if (cat === 'all' && !q) return out;
+  const qk = cat === 'all' && q.length === 2 ? data.actions.find(a => initials(a.label) === s) : null;
+  if (qk) add('Top hit', { t: 'action', name: qk.name, label: qk.label, sub: 'Quick key “' + s + '”', ic: 'bolt' });
+  if (cat === 'all') { const c = convert(q) || zoneTime(q); if (c) add('Answer', { t: 'action', name: 'copy:' + c.ans, label: c.ans, sub: c.sub + c.ans + ' · Enter copies', ic: 'bolt' }); }
+  let sm = q.match(/^note\s+(.{1,300})$/i); if (sm && cat === 'all') add('Notes', { t: 'action', name: 'note:' + sm[1], pre: 'Save note for this page:', param: sm[1], label: 'Save note', sub: 'Find it later by searching for its words', ic: 'star' });
+  sm = q.match(/^scene\s+save\s+(.{1,30})$/i); if (sm && cat === 'all') add('Scenes', { t: 'action', name: 'scenesave:' + sm[1], pre: 'Save open tabs as scene', param: sm[1], label: 'Save scene', sub: 'Tabs in this pod', ic: 'bolt' });
+  if (cat === 'all' && /^scene(\s|$)/i.test(q) && !/^scene\s+save/i.test(q)) { const w = q.slice(5).trim().toLowerCase(); (data.scenes || []).filter(x => !w || x.name.toLowerCase().includes(w)).forEach(x => add('Scenes', { t: 'action', name: 'sceneopen:' + x.name, label: x.name, sub: x.n + (x.n === 1 ? ' tab' : ' tabs') + ' · opens them all', ic: 'go' })); }
+  sm = q.match(/^rule\s+(\S+)\s+(.{1,24})$/i); if (sm && cat === 'all') { const pod = (data.pods || []).find(p => p.name.toLowerCase().startsWith(sm[2].toLowerCase())); if (pod) add('Pod rules', { t: 'action', name: 'rule:' + sm[1].toLowerCase() + '|' + pod.id, pre: 'Always open ' + sm[1] + ' in', param: pod.name, label: 'Pod rule', sub: 'New tabs for this site go to that pod', ic: 'go' }); }
+  sm = q.match(/^unrule\s+(\S+)$/i); if (sm && cat === 'all') add('Pod rules', { t: 'action', name: 'unrule:' + sm[1].toLowerCase(), label: 'Remove rule for ' + sm[1], sub: 'Pod rule', ic: 'bolt' });
+  if (cat === 'all' && s.length > 1) (data.notes || []).filter(n => (n.text + ' ' + n.title).toLowerCase().includes(s)).slice(0, 4).forEach(n => add('Notes', { t: 'url', text: n.url, label: n.text, sub: n.title || n.url, ic: 'star' }));
+  const PC = [['Red', '#e5484d'], ['Orange', '#f7971e'], ['Yellow', '#f5c542'], ['Green', '#30a46c'], ['Teal', '#0f9b8e'], ['Blue', '#3b6df6'], ['Purple', '#6d5dfc'], ['Pink', '#f2709c'], ['Gray', '#7a7a8c'], ['Graphite', '#4a4a55']];
+  const pm = q.match(/^(?:edit\s+)?pods?(?:\s+(.*))?$/i);
+  if (pm && cat === 'all') {
+    const rest = (pm[1] || '').trim(), rl = rest.toLowerCase(), cur = (data.pods || []).find(p => p.id === data.activeSpace), sc = 'This pod' + (cur ? ' · ' + cur.name : '');
+    const fill = (f, label, sub2) => add(sc, { t: 'fill', fill: f, label, sub: sub2, ic: 'bolt' });
+    let x;
+    if (!rest) { fill('rename ', 'Rename…', 'Give this pod a new name'); fill('pod color ', 'Change colour…', 'Pick one of ten colours'); fill('pod icon ', 'Change icon…', 'An emoji or a letter'); fill('pod separate ', 'Separate logins…', 'Keep this pod’s cookies and logins apart'); fill('pod delete', 'Delete pod…', 'Asks before closing its tabs'); }
+    else if (/^colou?r/.test(rl)) PC.filter(c2 => c2[0].toLowerCase().startsWith(rl.replace(/^colou?r\s*/, ''))).forEach(c2 => add(sc, { t: 'action', name: 'podcolor:' + c2[1], label: c2[0], sub: 'Set pod colour', dot: c2[1], ic: 'bolt' }));
+    else if ((x = rest.match(/^icon\s+(\S{1,4})$/i))) add(sc, { t: 'action', name: 'podicon:' + x[1], pre: 'Use icon', param: x[1], label: 'Pod icon', sub: 'Shown instead of the colour dot', ic: 'bolt' });
+    else if (/^icon/.test(rl)) add(sc, { t: 'info', label: 'Type an emoji or a letter after “pod icon”', sub: 'For example: pod icon 🚀', ic: 'bolt' });
+    else if (/^(delete|remove)/.test(rl)) add(sc, { t: 'action', name: 'poddelete', label: 'Delete this pod', sub: 'You will be asked to confirm', ic: 'bolt' });
+    else if (/^(separate|logins)/.test(rl)) { add(sc, { t: 'action', name: 'podsep:on', label: 'Separate logins: on', sub: 'This pod gets its own cookies', ic: 'bolt' }); add(sc, { t: 'action', name: 'podsep:off', label: 'Separate logins: off', sub: 'Share logins with other pods', ic: 'bolt' }); }
+    else if ((x = rest.match(/^(?:rename|name)\s+(.{1,24})$/i))) add(sc, { t: 'action', name: 'renamepod:' + x[1], pre: 'Rename pod to', param: x[1], label: 'Rename', sub: 'Pod', ic: 'bolt' });
+  }
+  if (cat === 'pods' && !s) add('Pods', { t: 'fill', fill: 'pod ', label: 'Edit this pod…', sub: 'Rename, colour, icon, delete', ic: 'bolt' });
+  const r = cat === 'all' ? calc(q) : null; if (r !== null) add('Answer', { t: 'action', name: 'copy:' + r, label: r, sub: q + ' · Enter copies the answer', ic: 'bolt' });
+  if (q && cat === 'all') add('Top hit', looksUrl(q) ? { t: 'url', text: q, label: q, sub: 'Open address', ic: 'go' } : { t: 'url', text: q, label: q, sub: 'Search ' + data.engine, ic: 'search' });
+  let m = q.match(/^(?:new pod|pod(?!\s+(?:colou?r|icon|delete|remove|separate|logins|rename|name)\b))\s+(.{1,24})$/i); if (m) add('Pods', { t: 'action', name: 'newpod:' + m[1], pre: 'Create pod', param: m[1], label: 'Create pod ' + m[1], sub: 'New pod', ic: 'bolt' });
+  m = q.match(/^rename(?: this)?(?: pod)?(?: to)?\s+(.{1,24})$/i); if (m) add('Pods', { t: 'action', name: 'renamepod:' + m[1], pre: 'Rename pod to', param: m[1], label: 'Rename pod to ' + m[1], sub: 'Pod', ic: 'bolt' });
+  (want('pods') ? data.pods || [] : []).filter(hit).slice(0, cat === 'all' ? 6 : 40).forEach(p => add('Pods', { t: 'action', name: 'space:' + p.id, label: p.name, sub: p.n + (p.n === 1 ? ' tab' : ' tabs'), tag: p.id === data.activeSpace ? 'Current' : 'Switch', ic: 'go' }));
+  (want('tabs') ? data.tabs : []).filter(hit).slice(0, cat === 'all' ? 8 : 60).forEach(t => add('Tabs', { t: 'tab', id: t.id, label: t.title || t.url, sub: t.url, tag: t.kind === 'fav' ? 'Favourite' : t.kind === 'pinned' ? 'Pinned · ' + t.space : t.space, fav: t.favicon, ic: 'go' }));
+  (cat === 'all' ? data.bookmarks || [] : []).filter(b => s && hit(b)).slice(0, 4).forEach(b => add('Bookmarks', { t: 'url', text: b.url, label: b.title || b.url, sub: b.url, ic: 'star' }));
+  if (cat === 'all' && echoFor === q) echo.forEach(e => add('Inside your tabs', { t: 'echo', id: e.id, q, label: e.title || e.url, sub: e.snippet, tag: e.n + (e.n === 1 ? ' match' : ' matches'), fav: e.favicon, ic: 'search' }));
+  if (s && cat === 'all') data.history.filter(h => hit(h) && !data.tabs.some(t => t.url === h.url)).slice(0, 4).forEach(h => add('History', { t: 'url', text: h.url, label: h.title || h.url, sub: h.url, ic: 'clock' }));
+  (want('actions') ? data.actions : []).filter(a => !s || a.label.toLowerCase().includes(s)).slice(0, cat === 'all' ? 5 : 60).forEach(a => add('Actions', { t: 'action', name: a.name, label: a.label, sub: 'Action', tag: a.hint, ic: 'bolt' }));
+  if (cat === 'clip') (data.clips || []).filter(c => !s || c.toLowerCase().includes(s)).forEach(c => add('Clipboard', { t: 'action', name: 'copy:' + c.slice(0, 200), label: c.replace(/\s+/g, ' ').slice(0, 80), sub: 'Copy again', ic: 'bolt' }));
+  if (want('actions') && s && 'clear search history'.startsWith(s.slice(0, 20)) && s.length > 1) add('Actions', { t: 'local', label: 'Clear search history', sub: 'Delete your recent Spotlight searches', ic: 'bolt' });
+  const pf = q.match(/^(?:unfav\w*|unpin|favou?rites?|pinned)\s*(.*)$/i);
+  if (pf && cat === 'all') data.tabs.filter(t => (t.kind === 'fav' || t.kind === 'pinned') && (!pf[1] || ((t.title || '') + t.url).toLowerCase().includes(pf[1].toLowerCase()))).slice(0, 8).forEach(t => add('Favourites and pinned', { t: 'action', name: 'unpin:' + t.id, pre: t.kind === 'fav' ? 'Remove from favourites:' : 'Unpin:', param: (t.title || t.url).slice(0, 40), label: 'Unpin', sub: 'Becomes a normal tab again', fav: t.favicon, ic: 'bolt' }));
+  if (cat === 'clip' && !(data.clips || []).length) add('Clipboard', { t: 'info', label: 'Clipboard history is off or empty', sub: 'Turn it on in Settings → Extras', ic: 'bolt' });
+  if (!out.length && (q || cat !== 'all')) add('', { t: 'info', label: q ? 'No results for “' + q + '”' : 'Nothing here yet', sub: '', ic: 'search' });
+  out.forEach(o => { if (o.pre) o.sec = 'Top hit'; }); out.sort((x, y) => (y.pre ? 1 : 0) - (x.pre ? 1 : 0));
   return out;
 }
 function render() {
-  items = build($('q').value); rowEls = [];
+  const wasEmpty = !rowEls.length; items = build($('q').value); rowEls = [];
   sel = Math.min(sel, Math.max(0, items.length - 1));
   let last = '';
   $('list').replaceChildren(...items.flatMap((it, i) => {
     const rows = [];
     if (it.sec !== last) { last = it.sec; const h = document.createElement('div'); h.className = 'sec'; h.textContent = it.sec; rows.push(h); }
-    const d = document.createElement('div'); d.className = 'it' + (i === sel ? ' sel' : '') + (it.sec === 'Top hit' ? ' big' : ''); d.style.setProperty('--i', Math.min(i, 9));
+    const d = document.createElement('div'); d.className = 'it' + (i === sel ? ' sel' : '') + (it.sec === 'Top hit' ? ' big' : '') + (wasEmpty ? ' enter' : ''); d.style.setProperty('--i', Math.min(i, 9));
     const ic = document.createElement('span'); ic.className = 'ic';
-    if (it.fav) { const im = document.createElement('img'); im.src = it.fav; im.onerror = () => { ic.innerHTML = SVG.go; }; ic.append(im); } else ic.innerHTML = SVG[it.ic];
+    if (it.dot) { ic.style.background = it.dot; ic.style.borderRadius = '50%'; } else if (it.fav) { const im = document.createElement('img'); im.src = it.fav; im.onerror = () => { ic.innerHTML = SVG.go; }; ic.append(im); } else ic.innerHTML = SVG[it.ic];
     const tx = document.createElement('div'); tx.className = 'tx';
-    const b = document.createElement('b'); hl(b, it.label);
+    const b = document.createElement('b'); if (it.pre) { b.append(it.pre + ' '); const ch = document.createElement('span'); ch.className = 'chip'; ch.textContent = it.param; b.append(ch); } else hl(b, it.label);
     const sm = document.createElement('small'); sm.textContent = it.sub;
     tx.append(b, sm); d.append(ic, tx);
     if (it.tag) { const tg = document.createElement('span'); tg.className = 'tag'; tg.textContent = it.tag; d.append(tg); }
-    if (i < 9) { const k = document.createElement('span'); k.className = 'key'; k.textContent = 'Alt+' + (i + 1); d.append(k); }
+    const run = document.createElement('span'); run.className = 'run'; run.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>'; d.append(run);
     d.onmousemove = () => { if (sel !== i) { sel = i; mark(); } };
     d.onclick = () => choose(i);
     rowEls[i] = d; rows.push(d); return rows;
   }));
+  $('hint').hidden = !items.length; $('bar').classList.toggle('open', items.length > 0);
+  document.querySelectorAll('#cats button').forEach(b => b.classList.toggle('on', b.dataset.c === cat));
 }
 function mark() { rowEls.forEach((c, i) => c.classList.toggle('sel', i === sel)); const c = rowEls[sel]; if (c) c.scrollIntoView({ block: 'nearest' }); }
 function choose(i) {
@@ -77,7 +136,7 @@ $('q').onkeydown = e => {
   const n = Math.max(1, items.length);
   if (e.key === 'ArrowDown') { e.preventDefault(); sel = (sel + 1) % n; mark(); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); sel = (sel - 1 + n) % n; mark(); }
-  else if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); if (items[+e.key - 1]) choose(+e.key - 1); }
+  else if (e.altKey && /^[0-4]$/.test(e.key)) { e.preventDefault(); setCat(['all', 'tabs', 'pods', 'actions', 'clip'][+e.key]); }
   else if (e.key === 'Enter') choose(sel);
   else if (e.ctrlKey && e.key.toLowerCase() === 'w' && items[sel] && items[sel].t === 'tab') { e.preventDefault(); orca.send('submit', { type: 'action', name: 'closetabid:' + items[sel].id }); }
 };
@@ -94,4 +153,19 @@ orca.on('snap', s => {
 });
 
 orca.on('echo', r => { echo = r.results || []; echoFor = r.q; render(); });
-orca.on('esc', () => { if ($('q').value) { $('q').value = ''; sel = 0; render(); } else orca.send('close'); });
+orca.on('esc', () => { if ($('q').value) { $('q').value = ''; sel = 0; render(); } else closeAnim(); });
+function setCat(c) { cat = c; sel = 0; render(); $('q').focus(); }
+document.querySelectorAll('#cats button').forEach(b => { b.onclick = () => setCat(cat === b.dataset.c ? 'all' : b.dataset.c); });
+const _choose = choose;
+const FILL = { newspace: 'new pod ', podedit: 'pod ' };
+choose = function (i) { if (!items[i] || items[i].t === 'info') return;
+  const f = items[i].t === 'fill' ? items[i].fill : items[i].t === 'action' ? FILL[items[i].name] : null;
+  if (f) { $('q').value = f; sel = 0; render(); $('q').focus(); return; } if (items[i].t === 'local') { try { localStorage.removeItem('orcaRecent'); } catch {} $('q').value = ''; hist = -1; render(); return; } const v = $('q').value.trim(); if (v) { try { localStorage.setItem('orcaRecent', JSON.stringify([v, ...recents().filter(x => x !== v)].slice(0, 12))); } catch {} } _choose(i); };
+$('q').addEventListener('keydown', e => {
+  if (items.length || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || ($('q').value && hist < 0)) return;
+  const r = recents(); if (!r.length) return; e.preventDefault();
+  hist = e.key === 'ArrowUp' ? Math.min(hist + 1, r.length - 1) : hist - 1;
+  $('q').value = hist >= 0 ? r[hist] : ''; render();
+}, true);
+orca.on('open', () => { document.body.classList.remove('out'); cat = 'all'; hist = -1; render(); });
+function closeAnim() { document.body.classList.add('out'); setTimeout(() => orca.send('close'), 110); }

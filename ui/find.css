@@ -6,3 +6,9 @@
 .b{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--fg2);transition:background .2s,transform .4s var(--spring)}
 .b:hover{background:var(--hov);color:var(--fg)}
 .b:active{transform:scale(.82)}
+
+@font-face{font-family:"Orca Inter";src:url(fonts/inter.woff2) format("woff2");font-weight:100 900}
+:root{--pp:#1c1c1f}body.light{--pp:#fcfcfd}
+body{font-family:"Orca Inter","SF Pro Text","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+#box{background:var(--pp)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:0 0 0 1px rgba(128,128,140,.22),0 18px 50px rgba(0,0,0,.35)!important}
+#box{border-radius:22px!important}

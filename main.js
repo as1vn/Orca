@@ -823,9 +823,9 @@ function openCmd(mode) {
   sendOv(cmdV, 'open', {
     mode, dark: isDark(), fx: settings.effects, engine: ENGINE_NAMES[settings.searchEngine] || 'Google',
     text: mode === 'current' && cur && !isInternal(cur.url) ? cur.url : '',
-    tabs: S.tabs.filter(t => t.url !== NEWTAB).map(t => ({ id: t.id, title: t.title, url: t.url.startsWith(SETTINGS_URL) ? 'orca://settings' : t.url.startsWith(HISTORY_URL) ? 'orca://history' : t.url, favicon: t.favicon, space: t.kind === 'fav' ? 'Favourites' : spaceName(t.spaceId) })),
+    tabs: S.tabs.filter(t => t.url !== NEWTAB).map(t => ({ id: t.id, kind: t.kind, title: t.title, url: t.url.startsWith(SETTINGS_URL) ? 'orca://settings' : t.url.startsWith(HISTORY_URL) ? 'orca://history' : t.url, favicon: t.favicon, space: t.kind === 'fav' ? 'Favourites' : spaceName(t.spaceId) })),
     history: S.history.filter(h => (h.space || S.spaces[0].id) === S.activeSpace).slice(0, 200).map(h => ({ url: h.url, title: h.title })),
-    actions: cmdActions(), activeSpace: S.activeSpace, pods: S.spaces.map(s => ({ id: s.id, name: s.name, n: S.tabs.filter(t => t.spaceId === s.id).length })),
+    actions: cmdActions(), notes: SD.notes.slice(0, 100), scenes: Object.entries(SD.scenes).map(([name, u]) => ({ name, n: u.length })), clips: clipList(), activeSpace: S.activeSpace, pods: S.spaces.map(s => ({ id: s.id, name: s.name, n: S.tabs.filter(t => t.spaceId === s.id).length })),
   });
   cmdV.webContents.focus();
   sendSnap(cmdV);
@@ -1625,8 +1625,8 @@ const PW_FILE = path.join(DATA_DIR, 'orcword.json');
 let pwList = null;
 const pwLoad = () => { if (!pwList) { try { pwList = JSON.parse(fs.readFileSync(PW_FILE, 'utf8')); } catch { pwList = []; } } return pwList; };
 const pwSave = () => fs.writeFile(PW_FILE, JSON.stringify(pwList || []), () => {});
-const pwEnc = t => safeStorage.encryptString(t).toString('base64');
-const pwDec = b => { try { return safeStorage.decryptString(Buffer.from(b, 'base64')); } catch { return ''; } };
+const pwEnc = t => safeStorage.encryptString(pwWrap(t)).toString('base64');
+const pwDec = b => { try { return pwUnwrap(safeStorage.decryptString(Buffer.from(b, 'base64'))); } catch { return ''; } };
 const isTabSender = e => [...views.values()].some(v => v.webContents === e.sender);
 const tabOfSender = e => S.tabs.find(t => { const v = views.get(t.id); return v && v.webContents === e.sender; });
 const originOf = e => { try { return new URL((e.senderFrame && e.senderFrame.url) || '').origin; } catch { return ''; } };
@@ -1635,6 +1635,7 @@ const _sendOvPw = sendOv;
 sendOv = (v, name, payload) => { if (v === permV && name === 'ask' && permCur) { if (permCur.btns) payload.btns = permCur.btns; if (permCur.what) payload.what = permCur.what; } return _sendOvPw(v, name, payload); };
 ipcMain.on('orcword:captured', (e, c) => {
   if (!isTabSender(e) || !c || !c.user || !c.pass) return;
+  if (pwLocked()) return toast('Unlock Orcword to save this password');
   let origin = originOf(e);
   if (!/^https?:/.test(origin) && /^https?:\/\//.test(c.origin || '')) { try { origin = new URL(c.origin).origin; } catch {} }
   if (!/^https?:/.test(origin)) return;
@@ -1653,20 +1654,20 @@ ipcMain.on('orcword:captured', (e, c) => {
     pwSave(); toast('Saved to Orcword');
   });
 });
-ipcMain.handle('orcword:lookup', e => (isTabSender(e) ? pwLoad().filter(x => x.origin === originOf(e)).map(x => ({ id: x.id, user: x.user })) : []));
-ipcMain.handle('orcword:get', (e, id) => { if (!isTabSender(e)) return null; const x = pwLoad().find(y => y.id === id && y.origin === originOf(e)); return x ? { user: x.user, pass: pwDec(x.pw) } : null; });
+ipcMain.handle('orcword:lookup', e => (isTabSender(e) && !pwLocked() ? pwLoad().filter(x => x.origin === originOf(e)).map(x => ({ id: x.id, user: x.user })) : []));
+ipcMain.handle('orcword:get', (e, id) => { if (!isTabSender(e) || pwLocked()) return null; const x = pwLoad().find(y => y.id === id && y.origin === originOf(e)); return x ? { user: x.user, pass: pwDec(x.pw) } : null; });
 const fromPw = e => /^file:.*\/ui\/orcword\.html/.test((e.senderFrame && e.senderFrame.url) || '');
 const pwById = id => pwLoad().find(y => y.id === id);
-ipcMain.handle('pw:list', e => (fromPw(e) ? pwLoad().map(x => ({ id: x.id, origin: x.origin, user: x.user, at: x.at })) : null));
-ipcMain.handle('pw:reveal', (e, id) => { const x = fromPw(e) && pwById(id); return x ? pwDec(x.pw) : null; });
+ipcMain.handle('pw:list', e => (fromPw(e) && !pwLocked() ? pwLoad().map(x => ({ id: x.id, origin: x.origin, user: x.user, at: x.at })) : null));
+ipcMain.handle('pw:reveal', (e, id) => { const x = fromPw(e) && !pwLocked() && pwById(id); return x ? pwDec(x.pw) : null; });
 ipcMain.handle('pw:copy', (e, id) => {
-  const x = fromPw(e) && pwById(id); if (!x) return;
+  const x = fromPw(e) && !pwLocked() && pwById(id); if (!x) return;
   const p = pwDec(x.pw); clipboard.writeText(p); toast('Password copied. It clears in 30 seconds.');
   setTimeout(() => { try { if (clipboard.readText() === p) clipboard.clear(); } catch {} }, 30000);
 });
 ipcMain.handle('pw:remove', (e, id) => { if (fromPw(e)) { pwList = pwLoad().filter(x => x.id !== id); pwSave(); } });
 ipcMain.handle('pw:add', (e, o) => {
-  if (!fromPw(e) || !o || !o.site || !o.user || !o.pass || !safeStorage.isEncryptionAvailable()) return false;
+  if (!fromPw(e) || pwLocked() || !o || !o.site || !o.user || !o.pass || !safeStorage.isEncryptionAvailable()) return false;
   let origin = ''; try { origin = new URL(/^https?:/.test(o.site) ? o.site : 'https://' + o.site).origin; } catch { return false; }
   pwLoad().unshift({ id: uid(), origin, user: String(o.user), pw: pwEnc(String(o.pass)), at: Date.now() }); pwSave(); return true;
 });
@@ -1813,65 +1814,6 @@ if (require('os').totalmem() <= 6 * 1024 ** 3) app.commandLine.appendSwitch('pro
 
 Object.assign(DEFAULTS, { urlStyle: 'sidebar' });
 
-// ---------- URL island overlay: floats at the top edge and opens when you hover there ----------
-let islandOpen = false, islandV = null, islandShown = false, islandLeaveT = 0, islandSig = '', islandHideT = 0;
-const islandMode = () => settings.urlStyle === 'island' && settings.spotlight === false;
-function islandRect() {
-  const [W] = win.getContentSize(), x0 = settings.autoHideSidebar ? 0 : sideW;
-  const w = Math.max(260, Math.min(520, W - x0 - 340)), cx = Math.round((x0 + W) / 2);
-  return { x: cx - Math.round(w / 2), y: 0, width: w, height: 54 };
-}
-function islandInfo(full) {
-  const t = findTab(S.activeTab), url = t ? t.url || '' : '';
-  const web = /^https?:/.test(url) && !isInternal(url);
-  let text = '', secure = false;
-  if (web) { try { const u = new URL(url); text = u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? u.pathname : ''); secure = u.protocol === 'https:'; } catch { text = url; } }
-  const w = activeWC(), o = { text, secure, web, dark: isDark(), loading: !!(w && w.isLoading()), canBack: !!(w && w.navigationHistory.canGoBack()), canFwd: !!(w && w.navigationHistory.canGoForward()), blocked: w ? (blockedBy.get(w.id) || 0) : 0 };
-  if (full) { try { o.starred = !!extraState().starred; } catch {} }
-  return o;
-}
-// Windows lets a drag region underneath swallow clicks on overlay views, so switch it off while the pill is up
-const islandDrag = off => { if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`document.body.classList.toggle('isl-up', ${!!off})`).catch(() => {}); };
-function showIsland() {
-  islandDrag(true);
-  if (!alive(islandV)) islandV = makeOverlay('chrome.html', 'island');
-  clearTimeout(islandHideT);
-  win.contentView.addChildView(islandV);
-  islandV.setBounds(islandRect()); islandV.setVisible(true);
-  islandShown = true; islandSig = '';
-  sendOv(islandV, 'island', { show: true, ...islandInfo(true) });
-}
-function hideIsland() {
-  islandShown = false;
-  islandDrag(false);
-  if (!alive(islandV)) return;
-  sendOv(islandV, 'island', { show: false });
-  clearTimeout(islandHideT);
-  islandHideT = setTimeout(() => { if (!islandShown && alive(islandV)) islandV.setVisible(false); }, 220);
-}
-setInterval(() => {
-  if (!win || win.isDestroyed()) return;
-  if (!islandMode()) { islandOpen = false; if (islandShown) hideIsland(); return; }
-  if (islandOpen) return;
-  const p = screen.getCursorScreenPoint(), b = win.getContentBounds(), rx = p.x - b.x, ry = p.y - b.y, r = islandRect();
-  const inIsl = rx >= r.x && rx < r.x + r.width && ry >= 0 && ry <= r.height;
-  const inTop = win.isFocused() && rx >= 0 && rx < b.width && ry >= -8 && ry <= 8;
-  if (inTop || (islandShown && inIsl)) {
-    if (islandLeaveT) { clearTimeout(islandLeaveT); islandLeaveT = 0; }
-    if (!islandShown) showIsland();
-    else if (alive(islandV)) { const i = islandInfo(false), sg = JSON.stringify(i); if (sg !== islandSig) { islandSig = sg; sendOv(islandV, 'island', i); } }
-  } else if (islandShown && !islandLeaveT) {
-    islandLeaveT = setTimeout(() => { islandLeaveT = 0; hideIsland(); }, 380);
-  }
-}, 80);
-ipcMain.on('ov', (e, name) => {
-  if (!alive(islandV) || e.sender !== islandV.webContents) return;
-  if (name === 'open' || name === 'expand') expandIsland();
-  else if (name === 'star') { actions.bookmark(); setTimeout(() => { if (islandShown && alive(islandV)) sendOv(islandV, 'island', islandInfo(true)); }, 150); }
-  else if (name === 'reader') toggleReader();
-  else if (name === 'copy') { actions.copyurl(); sendOv(islandV, 'island', { flash: 'Copied link' }); }
-});
-
 // ---------- app icon: window + taskbar (the taskbar button follows the relaunch icon on Windows) ----------
 // Windows draws the taskbar icon from the app's shortcuts, so those have to be rewritten too
 function icoFor(ic) {
@@ -1909,62 +1851,6 @@ function applyAppIcon() {
   }
 }
 
-// ---------- island v2: type right in the pill (Arc / Blanc style) ----------
-const cleanUrl = u => { try { const x = new URL(u); [...x.searchParams.keys()].forEach(k => { if (/^(utm_.*|fbclid|gclid|dclid|msclkid|mc_eid|mc_cid|igshid|yclid|_hsenc|_hsmi|ref_src|si)$/i.test(k)) x.searchParams.delete(k); }); return x.href; } catch { return u; } };
-function expandIsland() {
-  if (!win || !islandMode()) return;
-  if (!islandShown) showIsland();
-  if (!alive(islandV)) return;
-  closeCmd(); closeFind();
-  const r = islandRect(), cur = findTab(S.activeTab);
-  const spaceName = id => (S.spaces.find(s => s.id === id) || {}).name || '';
-  islandOpen = true; clearTimeout(islandLeaveT); islandLeaveT = 0; clearTimeout(islandHideT);
-  const [W, H] = win.getContentSize();
-  win.contentView.addChildView(islandV);
-  islandV.setBounds({ x: 0, y: 0, width: W, height: H });
-  sendOv(islandV, 'expand', {
-    cx: r.x + r.width / 2, dark: isDark(), engine: ENGINE_NAMES[settings.searchEngine] || 'Google',
-    text: cur && !isInternal(cur.url) ? cur.url : '',
-    tabs: S.tabs.filter(t => t.url !== NEWTAB).map(t => ({ id: t.id, title: t.title, url: t.url.startsWith(SETTINGS_URL) ? 'orca://settings' : t.url.startsWith(HISTORY_URL) ? 'orca://history' : t.url, favicon: t.favicon, space: t.kind === 'fav' ? 'Favourites' : spaceName(t.spaceId) })),
-    history: S.history.filter(h => (h.space || S.spaces[0].id) === S.activeSpace).slice(0, 200).map(h => ({ url: h.url, title: h.title })),
-    actions: cmdActions(), activeSpace: S.activeSpace, pods: S.spaces.map(s => ({ id: s.id, name: s.name, n: S.tabs.filter(t => t.spaceId === s.id).length })),
-  });
-  islandV.webContents.focus();
-}
-function collapseIsland(hideToo) {
-  islandOpen = false;
-  if (!alive(islandV)) return;
-  sendOv(islandV, 'collapse', {});
-  setTimeout(() => { if (!islandOpen && alive(islandV)) islandV.setBounds(islandRect()); if (hideToo && !islandOpen) hideIsland(); }, 220);
-  const w = activeWC(); if (w) w.focus();
-}
-const _focusUrlIsl = focusUrl;
-focusUrl = () => { if (islandMode()) expandIsland(); else _focusUrlIsl(); };
-ipcMain.on('ov', (e, name, p) => {
-  if (!alive(islandV) || e.sender !== islandV.webContents) return;
-  if (name === 'collapse') collapseIsland(false);
-  else if (name === 'isubmit' && p) {
-    collapseIsland(true);
-    if (p.type === 'tab') activate(String(p.id));
-    else if (p.type === 'action') runAction(String(p.name));
-    else if (p.type === 'url') {
-      const text = String(p.text || '').trim(); if (!text) return;
-      if (p.newTab || !S.activeTab) newTab(normalize(text)); else navigate(text);
-    }
-  } else if (name === 'nav') {
-    const w = activeWC(); if (!w) return;
-    if (p === 'back') w.navigationHistory.goBack(); else if (p === 'fwd') w.navigationHistory.goForward(); else w.reload();
-  } else if (name === 'ictx') {
-    const t = findTab(S.activeTab), url = t ? t.url : '', web = /^https?:/.test(url);
-    Menu.buildFromTemplate([
-      { label: 'Copy link', enabled: web, click: () => { clipboard.writeText(url); sendOv(islandV, 'island', { flash: 'Copied link' }); } },
-      { label: 'Copy clean link', enabled: web, click: () => { clipboard.writeText(cleanUrl(url)); sendOv(islandV, 'island', { flash: 'Copied clean link' }); } },
-      { type: 'separator' },
-      { label: 'Paste and go', click: () => { const x = clipboard.readText().trim(); if (x) { collapseIsland(true); navigate(x); } } },
-    ]).popup({ window: win });
-  }
-});
-
 // ---------- Extras (optional features, see features.js) ----------
 Object.assign(DEFAULTS, { xReceipts: false, xData: false, xDataCap: 0, xUnlose: false, xTrails: false, xFreeze: false, xDownloads: false, xFinePrint: false });
 const extras = require('./features')({ app, ipcMain, session, safeStorage, shell, dir: DATA_DIR, settings: () => settings, tabOf: tabOfSender, isSecret: t => !!(S.spaces.find(s => s.id === t.spaceId) || {}).secret, fromSettings: fromSettingsPage, toast, openTab: u => newTab(u), activeWC });
@@ -1989,10 +1875,10 @@ EXTRA_ACTIONS.tour = () => newTab(TOUR_URL + '#tour');
 const _cmdActionsT = cmdActions;
 cmdActions = () => [..._cmdActionsT(), { name: 'tour', label: 'Show the Orca tour', hint: '' }];
 
-// ---------- Spotlight layout: no sidebar, no island, the page gets the whole window ----------
+// ---------- Spotlight layout: no sidebar, the page gets the whole window ----------
 const spot = () => settings.spotlight !== false;
 const _applySpot = applySettings;
-applySettings = function () { if (spot()) settings.autoHideSidebar = true; _applySpot(); };
+applySettings = function () { settings.spotlight = true; settings.autoHideSidebar = true; _applySpot(); };
 app.whenReady().then(() => { if (settings.spotlight === undefined) settings.spotlight = true; if (spot()) applySettings(); });
 const _cmdActionsS = cmdActions;
 cmdActions = () => [
@@ -2040,3 +1926,129 @@ cmdActions = () => [..._cmdActionsO(), { name: 'game', label: 'Play Orca Hunt (o
 app.on('web-contents-created', (e, wc) => wc.on('before-input-event', (ev, i) => {
   if (cmdOpen && i.type === 'keyDown' && i.key === 'Escape' && alive(cmdV)) { ev.preventDefault(); cmdV.webContents.send('ov-esc'); }
 }));
+
+// Clipboard history for Spotlight: off by default, memory only, never written to disk
+Object.assign(DEFAULTS, { xClip: false });
+let clipHist = [], clipLast = '';
+const clipList = () => (settings.xClip ? clipHist.filter(c => Date.now() - c.at < 8 * 3600e3).map(c => c.t) : []);
+setInterval(() => {
+  if (!settings.xClip) { if (clipHist.length) clipHist = []; return; }
+  const t = require('electron').clipboard.readText();
+  if (t && t !== clipLast && t.length <= 2000) { clipLast = t; clipHist = [{ t, at: Date.now() }, ...clipHist.filter(c => c.t !== t)].slice(0, 30); }
+}, 1500);
+
+// ---------- Spotlight data: page notes, scenes, pod rules (saved in spotlight-data.json) ----------
+const SD_FILE = path.join(DATA_DIR, 'spotlight-data.json');
+let SD = { notes: [], scenes: {}, rules: {} };
+try { SD = { ...SD, ...JSON.parse(fs.readFileSync(SD_FILE, 'utf8')) }; } catch {}
+const sdSave = () => { try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(SD_FILE, JSON.stringify(SD)); } catch {} };
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const ruleFor = u => { const h = hostOf(u); return h && Object.keys(SD.rules).filter(d => h === d || h.endsWith('.' + d)).map(d => SD.rules[d])[0]; };
+const _newTabR = newTab;
+newTab = function (u, ...rest) { const id = typeof u === 'string' && ruleFor(u); if (id && id !== S.activeSpace && S.spaces.some(s => s.id === id)) switchSpace(id); return _newTabR.call(this, u, ...rest); };
+const _runActionD = runAction;
+runAction = name => {
+  name = String(name); const arg = name.slice(name.indexOf(':') + 1);
+  const t = findTab(S.activeTab);
+  if (name.startsWith('note:') && t && /^https?:/.test(t.url)) { SD.notes.unshift({ t: Date.now(), url: t.url, title: String(t.title || '').slice(0, 120), text: arg.slice(0, 300) }); SD.notes.length = Math.min(SD.notes.length, 300); sdSave(); return toast('Note saved'); }
+  if (name.startsWith('scenesave:')) { const urls = S.tabs.filter(x => x.spaceId === S.activeSpace && /^https?:/.test(x.url)).map(x => x.url).slice(0, 40); if (!urls.length) return toast('No web tabs to save'); SD.scenes[arg.slice(0, 30)] = urls; sdSave(); return toast('Scene saved'); }
+  if (name.startsWith('sceneopen:') && SD.scenes[arg]) return SD.scenes[arg].filter(u => /^https?:/.test(u)).forEach(u => _newTabR(u));
+  if (name.startsWith('rule:')) { const [d, id] = arg.split('|'); if (d && S.spaces.some(s => s.id === id)) { SD.rules[d.slice(0, 80)] = id; sdSave(); toast('Rule saved'); } return; }
+  if (name.startsWith('unrule:')) { delete SD.rules[arg.toLowerCase()]; sdSave(); return toast('Rule removed'); }
+  _runActionD(name);
+};
+
+// leftovers from the sidebar era out of Spotlight; tab pinning and favourites now live here
+const _cmdActionsF = cmdActions;
+cmdActions = () => {
+  const t = findTab(S.activeTab), extra = [];
+  if (t && t.kind === 'tab') extra.push({ name: 'pincur', label: 'Pin this tab to this pod', hint: '' });
+  if (t && t.kind !== 'fav') extra.push({ name: 'favcur', label: 'Add this tab to favourites', hint: '' });
+  if (t && t.kind !== 'tab') extra.push({ name: 'unpin:' + t.id, label: t.kind === 'fav' ? 'Remove this tab from favourites' : 'Unpin this tab', hint: '' });
+  return [...extra, ..._cmdActionsF().filter(a => a.name !== 'sidebar')];
+};
+const _runActionF = runAction;
+runAction = name => {
+  name = String(name); const t = findTab(S.activeTab);
+  if (name === 'pincur' && t && t.kind === 'tab') { t.kind = 'pinned'; t.pinUrl = t.url; push(); return toast('Pinned to this pod'); }
+  if (name === 'favcur' && t && t.kind !== 'fav') { t.kind = 'fav'; t.pinUrl = t.pinUrl || t.url; push(); return toast('Added to favourites'); }
+  if (name.startsWith('unpin:')) { const x = findTab(name.slice(6)); if (x && x.kind !== 'tab') { x.kind = 'tab'; x.spaceId = S.activeSpace; delete x.pinUrl; push(); toast('Unpinned'); } return; }
+  _runActionF(name);
+};
+
+// Orca's own pages animate by default; Windows may report "reduce motion" on VMs and remote desktops, so only this switch decides
+Object.assign(DEFAULTS, { reduceMotion: false });
+const APP_URL = require('url').pathToFileURL(__dirname).href;
+app.on('web-contents-created', (e, wc) => wc.on('dom-ready', () => { if (settings.reduceMotion && wc.getURL().startsWith(APP_URL)) wc.insertCSS('*,*::before,*::after{animation:none!important;transition:none!important}').catch(() => {}); }));
+
+// pod editing from Spotlight (the old sidebar editor is gone in this layout)
+const _runActionE = runAction;
+runAction = name => {
+  name = String(name); const arg = name.slice(name.indexOf(':') + 1);
+  if (name.startsWith('podcolor:') && HEX.test(arg)) return actions.editspace(S.activeSpace, undefined, arg);
+  if (name.startsWith('podicon:')) return actions.editspace(S.activeSpace, undefined, undefined, arg.slice(0, 4));
+  if (name.startsWith('podsep:')) return actions.editspace(S.activeSpace, undefined, undefined, undefined, arg === 'on');
+  if (name === 'poddelete') return deleteSpace(S.activeSpace);
+  _runActionE(name);
+};
+const _cmdActionsE = cmdActions;
+cmdActions = () => [{ name: 'podedit', label: 'Edit this pod…', hint: '' }, ..._cmdActionsE().filter(a => a.name !== 'newspace'), { name: 'newspace', label: 'New pod…', hint: '' }];
+
+// ---------- startup timing and the smoke test (npm test) ----------
+app.on('browser-window-created', (e, w) => w.once('ready-to-show', () => { global.__readyMs = global.__readyMs || Math.round(process.uptime() * 1000); }));
+if (process.argv.includes('--smoke')) app.whenReady().then(() => setTimeout(() => require('./test/smoke.js')({ app, win: () => win, S, settings: () => settings, newTab, openCmd, closeCmd, runAction, activeWC, cmdV: () => cmdV, cmdOpen: () => cmdOpen, openSettings, TOUR_URL, OFFLINE_URL, findTab, closeTab }), 3500));
+
+// ---------- Orcword master password: a second lock on top of Windows encryption ----------
+// With a master password set, every saved password is first encrypted with a key made from that password (scrypt + AES-256-GCM),
+// then by Windows as before. The key lives only in memory and is dropped after 10 idle minutes or on quit.
+const _cr = require('crypto'), PW_LOCK_FILE = path.join(DATA_DIR, 'orcword-lock.json');
+let pwKey = null, pwLockInfo, pwIdleT = 0, pwFails = 0;
+const pwInfo = () => { if (pwLockInfo === undefined) { try { pwLockInfo = JSON.parse(fs.readFileSync(PW_LOCK_FILE, 'utf8')); } catch { pwLockInfo = null; } } return pwLockInfo; };
+const pwConfigured = () => !!pwInfo();
+function pwLocked() { return pwConfigured() && !pwKey; }
+const pwKdf = (pw, salt) => _cr.scryptSync(String(pw), salt, 64, { N: 1 << 15, r: 8, p: 1, maxmem: 128 * 1024 * 1024 });
+function pwTouch() { clearTimeout(pwIdleT); if (pwKey) pwIdleT = setTimeout(pwLockNow, 10 * 60 * 1000); }
+function pwLockNow() { pwKey = null; clearTimeout(pwIdleT); }
+function pwWrap(t) {
+  if (!pwConfigured()) return t;
+  if (!pwKey) throw new Error('Orcword is locked');
+  const iv = _cr.randomBytes(12), c = _cr.createCipheriv('aes-256-gcm', pwKey, iv), ct = Buffer.concat([c.update(String(t), 'utf8'), c.final()]);
+  pwTouch(); return 'm1:' + Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64');
+}
+function pwUnwrap(s) {
+  if (!pwConfigured() || !String(s).startsWith('m1:')) return s;
+  if (!pwKey) return '';
+  try { const b = Buffer.from(s.slice(3), 'base64'), d = _cr.createDecipheriv('aes-256-gcm', pwKey, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); pwTouch(); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); } catch { return ''; }
+}
+function pwUnlock(pw) {
+  const info = pwInfo(); if (!info) return true;
+  const k = pwKdf(pw, Buffer.from(info.salt, 'base64')), ok = _cr.timingSafeEqual(k.subarray(32), Buffer.from(info.v, 'base64'));
+  if (ok) { pwKey = k.subarray(0, 32); pwFails = 0; pwTouch(); } else pwFails++;
+  return ok;
+}
+const pwSaveNow = () => fs.writeFileSync(PW_FILE, JSON.stringify(pwList || []));
+function pwSetMaster(pw) {
+  pw = String(pw || ''); if (pw.length < 8) return 'short';
+  if (pwLocked()) return false;
+  const list = pwLoad(), plains = list.map(x => pwDec(x.pw));
+  if (list.some((x, i) => x.pw && !plains[i])) return false; // something would not decrypt: change nothing
+  const salt = _cr.randomBytes(16), k = pwKdf(pw, salt);
+  pwLockInfo = { salt: salt.toString('base64'), v: k.subarray(32).toString('base64') }; pwKey = k.subarray(0, 32);
+  fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(PW_LOCK_FILE, JSON.stringify(pwLockInfo));
+  list.forEach((x, i) => { x.pw = pwEnc(plains[i]); }); pwSaveNow(); pwTouch(); return true;
+}
+function pwRemoveMaster() {
+  if (!pwConfigured() || pwLocked()) return false;
+  const list = pwLoad(), plains = list.map(x => pwDec(x.pw));
+  if (list.some((x, i) => x.pw && !plains[i])) return false;
+  pwLockInfo = null; pwLockNow();
+  list.forEach((x, i) => { x.pw = pwEnc(plains[i]); }); pwSaveNow();
+  try { fs.unlinkSync(PW_LOCK_FILE); } catch {} return true;
+}
+ipcMain.handle('pw:status', e => (fromPw(e) ? { configured: pwConfigured(), unlocked: !pwLocked() } : null));
+ipcMain.handle('pw:unlock', async (e, pw) => { if (!fromPw(e)) return false; if (pwFails >= 3) await new Promise(r => setTimeout(r, 2000)); return pwUnlock(pw); });
+ipcMain.handle('pw:lock', e => { if (fromPw(e)) pwLockNow(); });
+ipcMain.handle('pw:setMaster', (e, pw) => (fromPw(e) ? pwSetMaster(pw) : false));
+ipcMain.handle('pw:removeMaster', e => (fromPw(e) ? pwRemoveMaster() : false));
+// the sidebar layout is retired: Spotlight is the only layout
+Object.assign(DEFAULTS, { spotlight: true });

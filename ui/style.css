@@ -186,7 +186,6 @@ body.peek #sidebar::after{left:0;right:8px;top:0}
 body.peek #bg,body.peek #sidebar{transform:translateX(-22px) scale(.97);opacity:0;transition:transform .34s var(--spring),opacity .2s}
 body.peek.in #bg,body.peek.in #sidebar{transform:none;opacity:1}
 
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 
 /* ---- visual effects levels ---- */
 :root{--bf:blur(18px) saturate(150%)}
@@ -334,7 +333,6 @@ body.peek #bg,body.peek #sidebar{transform:translateX(-14px);transition:transfor
 button{transition:transform .1s ease,background-color .12s ease,opacity .12s ease}
 button:active{transform:scale(.97)}
 button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
 
 /* ---- pod overflow (more button) ---- */
 #dock #spaces{gap:5px;max-width:100%;box-sizing:border-box}

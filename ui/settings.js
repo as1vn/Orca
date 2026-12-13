@@ -18,6 +18,8 @@ function paintIcons() {
   });
 }
 function paint() {
+  document.body.classList.toggle('spot', st.spotlight !== false);
+  ['autoHideSidebar', 'sidebarWidth', 'compactTabs', 'effects', 'oceanGlass'].forEach(k => { const e = document.querySelector('[data-key="' + k + '"]'); if (e) { const r = e.closest('.row'); if (r) r.classList.add('sbonly'); } });
   document.querySelectorAll('[data-key]').forEach(c => {
     const k = c.dataset.key;
     if (c.classList.contains('seg')) c.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(st[k])));
@@ -135,3 +137,14 @@ $('defBrowser').onclick = () => orcaSettings.defaultBrowser();
 
 const _paintOG = paint;
 paint = function () { _paintOG(); document.body.classList.toggle('og', st.oceanGlass !== false && st.effects !== 'off'); };
+
+$('sq').oninput = () => {
+  const s = $('sq').value.trim().toLowerCase(), spot = document.body.classList.contains('spot');
+  document.body.classList.toggle('searching', !!s);
+  document.querySelectorAll('section').forEach(sec => {
+    let any = false;
+    sec.querySelectorAll('.row').forEach(r => { const skip = spot && r.classList.contains('sbonly'), hit = !s || r.textContent.toLowerCase().includes(s); r.style.display = hit ? '' : 'none'; if (hit && !skip) any = true; });
+    sec.style.display = s ? (any ? 'block' : 'none') : '';
+  });
+};
+addEventListener('keydown', e => { if ((e.ctrlKey && e.key.toLowerCase() === 'f') || (e.key === '/' && document.activeElement.tagName !== 'INPUT')) { e.preventDefault(); $('sq').focus(); } else if (e.key === 'Escape' && document.activeElement === $('sq')) { $('sq').value = ''; $('sq').oninput(); $('sq').blur(); } });

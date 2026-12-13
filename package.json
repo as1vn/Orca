@@ -1,13 +1,14 @@
 {
   "name": "orca",
   "productName": "Orca",
-  "version": "1.11.3",
+  "version": "1.12.0",
   "description": "Orca - a calmer browser",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win --publish never",
-    "publish": "electron-builder --win --publish always"
+    "publish": "electron-builder --win --publish always",
+    "test": "node scripts/smoke.js"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
@@ -16,7 +17,7 @@
     "electron-updater": "^6.3.9"
   },
   "devDependencies": {
-    "electron": "^45.6.1",
+    "electron": "^45.7.0",
     "electron-builder": "^26.0.0"
   },
   "build": {

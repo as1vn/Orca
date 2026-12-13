@@ -1,7 +1,13 @@
 <!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'; font-src 'self'">
 <link rel="stylesheet" href="overlay.css"><link rel="stylesheet" href="command.css"></head>
 <body><div id="back"></div><div id="snap"></div>
-<div id="bar"><div id="row"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></svg><input id="q" placeholder="Search tabs, pods, actions or the web" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div>
-<div id="list"></div><div id="hint"><span><kbd>↑↓</kbd> select</span><span><kbd>Enter</kbd> open</span><span><kbd>Alt+1–9</kbd> jump</span><span><kbd>Ctrl+W</kbd> close tab</span></div></div>
+<div id="wrap"><div id="bar"><div id="row"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></svg><input id="q" placeholder="Orca Search" autocomplete="off" spellcheck="false"></div>
+<div id="list"></div><div id="hint" hidden><span><kbd>↑↓</kbd> select</span><span><kbd>Enter</kbd> run</span><span><kbd>Alt+1–4</kbd> category</span><span><kbd>Ctrl+W</kbd> close tab</span></div></div>
+<div id="cats">
+<button data-c="tabs" title="Tabs · Alt+1"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18"/></svg></button>
+<button data-c="pods" title="Pods · Alt+2"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button>
+<button data-c="actions" title="Actions · Alt+3"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg></button>
+<button data-c="clip" title="Clipboard · Alt+4"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5h6M9.5 10h5M9.5 14h5"/></svg></button>
+</div></div>
 <script src="command.js"></script></body></html>

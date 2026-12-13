@@ -178,13 +178,7 @@ function render() {
   $('sidebar').classList.toggle('closed', !PEEK && !S.sidebar);
   $('showSide').classList.toggle('hidden', PEEK || S.sidebar);
   $('hide').title = PEEK ? 'Dock sidebar (Ctrl+B)' : 'Auto-hide sidebar (Ctrl+B)';
-  const island = !PEEK && st.urlStyle === 'island' && false;
-  document.body.classList.toggle('island', island);
-  document.body.classList.toggle('island-ov', st.urlStyle === 'island');
   const pill = $('urlpill');
-  if (island && pill.parentElement !== document.body) document.body.append(pill);
-  else if (!island && pill.parentElement === document.body) $('favs').before(pill);
-  if (island) document.documentElement.style.setProperty('--ix', (st.sidebarWidth + innerWidth) / 2 + 'px');
 
   const sp = S.spaces.find(s => s.id === S.activeSpace) || S.spaces[0];
   if (!edit) setBg(st.appColor || sp.color);
@@ -396,4 +390,3 @@ setInterval(() => {
 }, 1000);
 act('ready');
 
-addEventListener('resize', () => { if (S && document.body.classList.contains('island')) document.documentElement.style.setProperty('--ix', (S.settings.sidebarWidth + innerWidth) / 2 + 'px'); });
