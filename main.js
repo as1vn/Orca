@@ -825,7 +825,7 @@ function openCmd(mode) {
     text: mode === 'current' && cur && !isInternal(cur.url) ? cur.url : '',
     tabs: S.tabs.filter(t => t.url !== NEWTAB).map(t => ({ id: t.id, kind: t.kind, title: t.title, url: t.url.startsWith(SETTINGS_URL) ? 'orca://settings' : t.url.startsWith(HISTORY_URL) ? 'orca://history' : t.url, favicon: t.favicon, space: t.kind === 'fav' ? 'Favourites' : spaceName(t.spaceId) })),
     history: S.history.filter(h => (h.space || S.spaces[0].id) === S.activeSpace).slice(0, 200).map(h => ({ url: h.url, title: h.title })),
-    actions: cmdActions(), notes: SD.notes.slice(0, 100), scenes: Object.entries(SD.scenes).map(([name, u]) => ({ name, n: u.length })), clips: clipList(), activeSpace: S.activeSpace, pods: S.spaces.map(s => ({ id: s.id, name: s.name, n: S.tabs.filter(t => t.spaceId === s.id).length })),
+    actions: cmdActions(), notes: SD.notes.slice(0, 100), scenes: Object.entries(SD.scenes).map(([name, u]) => ({ name, n: u.length })), clips: clipList(), activeSpace: S.activeSpace, pods: S.spaces.map(s => ({ id: s.id, name: s.name, sep: !!s.profile && s.profile !== 'default', n: S.tabs.filter(t => t.spaceId === s.id).length })),
   });
   cmdV.webContents.focus();
   sendSnap(cmdV);
@@ -1409,6 +1409,7 @@ const _runAction = runAction;
 runAction = name => (EXTRA_ACTIONS[name] ? EXTRA_ACTIONS[name]() : _runAction(name));
 const _sendOv = sendOv;
 sendOv = (v, name, payload) => {
+  if (v === cmdV && name === 'open' && payload) payload.sounds = !!settings.sounds;
   if (v === cmdV && name === 'open' && payload) payload.bookmarks = (S.bookmarks || []).map(b => ({ url: b.url, title: b.title }));
   return _sendOv(v, name, payload);
 };
@@ -1567,7 +1568,11 @@ const _pageExtrasSafe = pageExtras;
 pageExtras = (wc, tab) => {
   _pageExtrasSafe(wc, tab);
   wc.on('destroyed', () => { if (!(sleepingAt.get(tab) > Date.now() - 8000) && S.tabs.some(t => t.id === tab.id)) setImmediate(() => { try { closeTab(tab.id); } catch {} }); });
-  wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit') setTimeout(() => { try { if (!wc.isDestroyed()) wc.reload(); } catch {} }, 300); });
+  wc.on('render-process-gone', (e, d) => {
+    if (d.reason === 'clean-exit') return;
+    const now = Date.now(), log = (crashLog.get(wc) || []).filter(t => now - t < 60000); log.push(now); crashLog.set(wc, log);
+    setTimeout(() => { try { if (wc.isDestroyed()) return; if (log.length > 2) wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(crashPage(wc.getURL()))).catch(() => {}); else wc.reload(); } catch {} }, 300);
+  });
 };
 
 
@@ -1898,7 +1903,7 @@ runAction = name => {
 const _runActionP = runAction;
 runAction = name => {
   name = String(name); const arg = name.slice(name.indexOf(':') + 1).slice(0, 200);
-  if (name.startsWith('newpod:')) return actions.newspace(arg.slice(0, 24), '', '', false);
+  if (name.startsWith('newpod:')) return actions.newspace(arg.slice(0, 24), '', '', true);
   if (name.startsWith('renamepod:')) return actions.editspace(S.activeSpace, arg.slice(0, 24));
   if (name.startsWith('closetabid:') && findTab(arg)) return closeTab(arg);
   if (name.startsWith('copy:')) return require('electron').clipboard.writeText(arg);
@@ -1988,11 +1993,12 @@ runAction = name => {
   if (name.startsWith('podcolor:') && HEX.test(arg)) return actions.editspace(S.activeSpace, undefined, arg);
   if (name.startsWith('podicon:')) return actions.editspace(S.activeSpace, undefined, undefined, arg.slice(0, 4));
   if (name.startsWith('podsep:')) return actions.editspace(S.activeSpace, undefined, undefined, undefined, arg === 'on');
+  if (name.startsWith('poddelete:')) { if (S.spaces.some(s => s.id === arg)) deleteSpace(arg); return; }
   if (name === 'poddelete') return deleteSpace(S.activeSpace);
   _runActionE(name);
 };
 const _cmdActionsE = cmdActions;
-cmdActions = () => [{ name: 'podedit', label: 'Edit this pod…', hint: '' }, ..._cmdActionsE().filter(a => a.name !== 'newspace'), { name: 'newspace', label: 'New pod…', hint: '' }];
+cmdActions = () => [{ name: 'podedit', label: 'Edit this pod…', hint: '' }, { name: 'poddeletepick', label: 'Delete a pod…', hint: '' }, ..._cmdActionsE().filter(a => a.name !== 'newspace'), { name: 'newspace', label: 'New pod…', hint: '' }];
 
 // ---------- startup timing and the smoke test (npm test) ----------
 app.on('browser-window-created', (e, w) => w.once('ready-to-show', () => { global.__readyMs = global.__readyMs || Math.round(process.uptime() * 1000); }));
@@ -2052,3 +2058,57 @@ ipcMain.handle('pw:setMaster', (e, pw) => (fromPw(e) ? pwSetMaster(pw) : false))
 ipcMain.handle('pw:removeMaster', e => (fromPw(e) ? pwRemoveMaster() : false));
 // the sidebar layout is retired: Spotlight is the only layout
 Object.assign(DEFAULTS, { spotlight: true });
+
+// ---------- crash page, browser import, sounds ----------
+var crashLog = new WeakMap();
+function crashPage(url) {
+  const safe = /^https?:\/\//.test(url) ? String(url).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) : '';
+  return '<!doctype html><meta charset=utf-8><title>This page crashed</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#111217;color:#f3f4f7;font:15px system-ui,sans-serif;text-align:center"><div><div style="font-size:44px">🐋</div><h2 style="font-weight:600;margin:8px 0">This page crashed a few times in a row</h2><p style="color:#a2a6b3;margin:0 0 20px">Orca stopped retrying so it wouldn\u2019t loop.</p>' + (safe ? '<a href="' + safe + '" style="background:#fff;color:#111;border-radius:99px;padding:10px 22px;text-decoration:none;font-weight:600">Try again</a>' : '') + '</div>';
+}
+function importBookmarks(from) {
+  const base = process.env.LOCALAPPDATA || '', rel = { chrome: ['Google', 'Chrome'], edge: ['Microsoft', 'Edge'], brave: ['BraveSoftware', 'Brave-Browser'] }[from];
+  if (!rel) return 0;
+  let data; try { data = JSON.parse(fs.readFileSync(path.join(base, ...rel, 'User Data', 'Default', 'Bookmarks'), 'utf8')); } catch { toast('Could not find ' + from + ' bookmarks'); return -1; }
+  const found = []; const walk = n => { if (!n) return; if (n.type === 'url' && /^https?:/.test(n.url || '')) found.push({ url: n.url, title: String(n.name || n.url).slice(0, 200) }); (n.children || []).forEach(walk); };
+  Object.values(data.roots || {}).forEach(walk);
+  const have = new Set((S.bookmarks || []).map(b => b.url)); let n = 0;
+  for (const b of found.slice(0, 2000)) if (!have.has(b.url)) { have.add(b.url); S.bookmarks.push({ url: b.url, title: b.title, favicon: '', at: Date.now() - n }); n++; }
+  push(); toast('Imported ' + n + ' bookmark' + (n === 1 ? '' : 's') + ' from ' + from[0].toUpperCase() + from.slice(1)); return n;
+}
+function parseCsv(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) { const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some(x => x)) rows.push(row); row = []; }
+    else cell += c; }
+  row.push(cell); if (row.some(x => x)) rows.push(row); return rows;
+}
+function pwImportRows(rows) {
+  if (!rows.length) return 0; const h = rows[0].map(x => x.trim().toLowerCase()), iu = h.findIndex(x => x === 'url' || x === 'login_uri' || x === 'origin'), iN = h.findIndex(x => x === 'username' || x === 'login_username' || x === 'user'), iP = h.findIndex(x => x === 'password' || x === 'login_password');
+  if (iu < 0 || iN < 0 || iP < 0) return -1;
+  const list = pwLoad(); let n = 0;
+  for (const r of rows.slice(1, 3001)) {
+    let origin = ''; try { origin = new URL(/^https?:/.test(r[iu]) ? r[iu] : 'https://' + r[iu]).origin; } catch { continue; }
+    const user = String(r[iN] || '').slice(0, 200), pass = String(r[iP] || '').slice(0, 500); if (!user || !pass) continue;
+    const ex = list.find(x => x.origin === origin && x.user === user); if (ex) continue;
+    list.unshift({ id: uid(), origin, user, pw: pwEnc(pass), at: Date.now() }); n++;
+  }
+  pwSaveNow(); return n;
+}
+ipcMain.handle('pw:importCsv', async e => {
+  if (!fromPw(e)) return null; if (pwLocked()) return 'locked'; if (!safeStorage.isEncryptionAvailable()) return null;
+  const r = await dialog.showOpenDialog(win, { title: 'Import passwords from a CSV file', filters: [{ name: 'CSV', extensions: ['csv'] }], properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  let text; try { text = fs.readFileSync(r.filePaths[0], 'utf8'); } catch { return -1; }
+  return pwImportRows(parseCsv(text));
+});
+Object.assign(DEFAULTS, { sounds: false });
+const _runActionI = runAction;
+runAction = name => (/^import:(chrome|edge|brave)$/.test(name) ? importBookmarks(name.slice(7)) : _runActionI(name));
+const _cmdActionsI = cmdActions;
+cmdActions = () => {
+  const base = process.env.LOCALAPPDATA || '', has = (a, b) => fs.existsSync(path.join(base, a, b, 'User Data', 'Default', 'Bookmarks'));
+  const imp = [['chrome', 'Chrome', 'Google', 'Chrome'], ['edge', 'Edge', 'Microsoft', 'Edge'], ['brave', 'Brave', 'BraveSoftware', 'Brave-Browser']].filter(x => has(x[2], x[3])).map(x => ({ name: 'import:' + x[0], label: 'Import bookmarks from ' + x[1], hint: '' }));
+  return [..._cmdActionsI(), ...imp];
+};

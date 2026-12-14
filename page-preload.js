@@ -53,7 +53,7 @@ if (/^https:\/\/accounts\.(google|youtube)\.com$/.test(location.origin)) {
 
 if (/\/ui\/orcword\.html$/.test(here)) contextBridge.exposeInMainWorld('orcaPass', {
   list: () => inv('pw:list'), reveal: id => inv('pw:reveal', id), copy: id => inv('pw:copy', id), remove: id => inv('pw:remove', id), add: o => inv('pw:add', o),
-  status: () => inv('pw:status'), unlock: pw => inv('pw:unlock', pw), lock: () => inv('pw:lock'), setMaster: pw => inv('pw:setMaster', pw), removeMaster: () => inv('pw:removeMaster'),
+  status: () => inv('pw:status'), unlock: pw => inv('pw:unlock', pw), lock: () => inv('pw:lock'), setMaster: pw => inv('pw:setMaster', pw), removeMaster: () => inv('pw:removeMaster'), importCsv: () => inv('pw:importCsv'),
 });
 // ---- Orcword: offer to save logins, autofill on focus ----
 if (/^https?:$/.test(location.protocol)) {

@@ -50,3 +50,8 @@ $('mpGo').onclick = tryUnlock; $('mp').onkeydown = e => { if (e.key === 'Enter')
 $('q').oninput = render;
 $('addBtn').onclick = async () => { const ok = await orcaPass.add({ site: $('site').value.trim(), user: $('user').value.trim(), pass: $('pass').value }); if (ok) { $('site').value = $('user').value = $('pass').value = ''; load(); } };
 addEventListener('focus', load); load();
+
+{ const ib = mk('button', 'btn', 'Import CSV'); ib.title = 'Import passwords exported from Chrome, Edge or Firefox'; ib.onclick = async () => {
+  const r = await orcaPass.importCsv(); if (r === null) return;
+  window.pageToast && pageToast(r === 'locked' ? 'Unlock Orcword first' : r < 0 ? 'That file does not look like a password export' : 'Imported ' + r + ' password' + (r === 1 ? '' : 's') + '. Delete the CSV file now: it is not encrypted.'); load(); };
+  document.querySelector('.card.add').append(ib); }

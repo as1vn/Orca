@@ -63,6 +63,8 @@ function build(raw) {
   sm = q.match(/^unrule\s+(\S+)$/i); if (sm && cat === 'all') add('Pod rules', { t: 'action', name: 'unrule:' + sm[1].toLowerCase(), label: 'Remove rule for ' + sm[1], sub: 'Pod rule', ic: 'bolt' });
   if (cat === 'all' && s.length > 1) (data.notes || []).filter(n => (n.text + ' ' + n.title).toLowerCase().includes(s)).slice(0, 4).forEach(n => add('Notes', { t: 'url', text: n.url, label: n.text, sub: n.title || n.url, ic: 'star' }));
   const PC = [['Red', '#e5484d'], ['Orange', '#f7971e'], ['Yellow', '#f5c542'], ['Green', '#30a46c'], ['Teal', '#0f9b8e'], ['Blue', '#3b6df6'], ['Purple', '#6d5dfc'], ['Pink', '#f2709c'], ['Gray', '#7a7a8c'], ['Graphite', '#4a4a55']];
+  const dm = q.match(/^(?:delete|remove)\s+pods?$/i);
+  if (dm && cat === 'all') (data.pods || []).forEach(p => add('Delete a pod', { t: 'action', name: 'poddelete:' + p.id, label: 'Delete “' + p.name + '”', sub: p.n + (p.n === 1 ? ' tab' : ' tabs') + ' · you will be asked to confirm', tag: p.id === data.activeSpace ? 'Current' : '', ic: 'bolt' }));
   const pm = q.match(/^(?:edit\s+)?pods?(?:\s+(.*))?$/i);
   if (pm && cat === 'all') {
     const rest = (pm[1] || '').trim(), rl = rest.toLowerCase(), cur = (data.pods || []).find(p => p.id === data.activeSpace), sc = 'This pod' + (cur ? ' · ' + cur.name : '');
@@ -72,14 +74,14 @@ function build(raw) {
     else if (/^colou?r/.test(rl)) PC.filter(c2 => c2[0].toLowerCase().startsWith(rl.replace(/^colou?r\s*/, ''))).forEach(c2 => add(sc, { t: 'action', name: 'podcolor:' + c2[1], label: c2[0], sub: 'Set pod colour', dot: c2[1], ic: 'bolt' }));
     else if ((x = rest.match(/^icon\s+(\S{1,4})$/i))) add(sc, { t: 'action', name: 'podicon:' + x[1], pre: 'Use icon', param: x[1], label: 'Pod icon', sub: 'Shown instead of the colour dot', ic: 'bolt' });
     else if (/^icon/.test(rl)) add(sc, { t: 'info', label: 'Type an emoji or a letter after “pod icon”', sub: 'For example: pod icon 🚀', ic: 'bolt' });
-    else if (/^(delete|remove)/.test(rl)) add(sc, { t: 'action', name: 'poddelete', label: 'Delete this pod', sub: 'You will be asked to confirm', ic: 'bolt' });
-    else if (/^(separate|logins)/.test(rl)) { add(sc, { t: 'action', name: 'podsep:on', label: 'Separate logins: on', sub: 'This pod gets its own cookies', ic: 'bolt' }); add(sc, { t: 'action', name: 'podsep:off', label: 'Separate logins: off', sub: 'Share logins with other pods', ic: 'bolt' }); }
+    else if (/^(delete|remove)/.test(rl)) (data.pods || []).forEach(p => add('Delete a pod', { t: 'action', name: 'poddelete:' + p.id, label: 'Delete “' + p.name + '”', sub: p.n + (p.n === 1 ? ' tab' : ' tabs') + ' · you will be asked to confirm', tag: p.id === data.activeSpace ? 'Current' : '', ic: 'bolt' }));
+    else if (/^(separate|logins)/.test(rl)) { add(sc, { t: 'action', name: 'podsep:on', label: 'Separate logins: on', sub: 'This pod gets its own cookies and logins', tag: cur && cur.sep ? 'Current' : '', ic: 'bolt' }); add(sc, { t: 'action', name: 'podsep:off', label: 'Separate logins: off', sub: 'Shares cookies and logins with Personal', tag: cur && !cur.sep ? 'Current' : '', ic: 'bolt' }); }
     else if ((x = rest.match(/^(?:rename|name)\s+(.{1,24})$/i))) add(sc, { t: 'action', name: 'renamepod:' + x[1], pre: 'Rename pod to', param: x[1], label: 'Rename', sub: 'Pod', ic: 'bolt' });
   }
   if (cat === 'pods' && !s) add('Pods', { t: 'fill', fill: 'pod ', label: 'Edit this pod…', sub: 'Rename, colour, icon, delete', ic: 'bolt' });
   const r = cat === 'all' ? calc(q) : null; if (r !== null) add('Answer', { t: 'action', name: 'copy:' + r, label: r, sub: q + ' · Enter copies the answer', ic: 'bolt' });
   if (q && cat === 'all') add('Top hit', looksUrl(q) ? { t: 'url', text: q, label: q, sub: 'Open address', ic: 'go' } : { t: 'url', text: q, label: q, sub: 'Search ' + data.engine, ic: 'search' });
-  let m = q.match(/^(?:new pod|pod(?!\s+(?:colou?r|icon|delete|remove|separate|logins|rename|name)\b))\s+(.{1,24})$/i); if (m) add('Pods', { t: 'action', name: 'newpod:' + m[1], pre: 'Create pod', param: m[1], label: 'Create pod ' + m[1], sub: 'New pod', ic: 'bolt' });
+  let m = q.match(/^(?:new pod|pod(?!\s+(?:colou?r|icon|delete|remove|separate|logins|rename|name)\b))\s+(.{1,24})$/i); if (m) add('Pods', { t: 'action', name: 'newpod:' + m[1], pre: 'Create pod', param: m[1], label: 'Create pod ' + m[1], sub: 'Gets its own logins and cookies', ic: 'bolt' });
   m = q.match(/^rename(?: this)?(?: pod)?(?: to)?\s+(.{1,24})$/i); if (m) add('Pods', { t: 'action', name: 'renamepod:' + m[1], pre: 'Rename pod to', param: m[1], label: 'Rename pod to ' + m[1], sub: 'Pod', ic: 'bolt' });
   (want('pods') ? data.pods || [] : []).filter(hit).slice(0, cat === 'all' ? 6 : 40).forEach(p => add('Pods', { t: 'action', name: 'space:' + p.id, label: p.name, sub: p.n + (p.n === 1 ? ' tab' : ' tabs'), tag: p.id === data.activeSpace ? 'Current' : 'Switch', ic: 'go' }));
   (want('tabs') ? data.tabs : []).filter(hit).slice(0, cat === 'all' ? 8 : 60).forEach(t => add('Tabs', { t: 'tab', id: t.id, label: t.title || t.url, sub: t.url, tag: t.kind === 'fav' ? 'Favourite' : t.kind === 'pinned' ? 'Pinned · ' + t.space : t.space, fav: t.favicon, ic: 'go' }));
@@ -157,8 +159,8 @@ orca.on('esc', () => { if ($('q').value) { $('q').value = ''; sel = 0; render();
 function setCat(c) { cat = c; sel = 0; render(); $('q').focus(); }
 document.querySelectorAll('#cats button').forEach(b => { b.onclick = () => setCat(cat === b.dataset.c ? 'all' : b.dataset.c); });
 const _choose = choose;
-const FILL = { newspace: 'new pod ', podedit: 'pod ' };
-choose = function (i) { if (!items[i] || items[i].t === 'info') return;
+const FILL = { newspace: 'new pod ', podedit: 'pod ', poddeletepick: 'delete pod ' };
+choose = function (i) { if (!items[i] || items[i].t === 'info') return; sfx(700, 520, .05);
   const f = items[i].t === 'fill' ? items[i].fill : items[i].t === 'action' ? FILL[items[i].name] : null;
   if (f) { $('q').value = f; sel = 0; render(); $('q').focus(); return; } if (items[i].t === 'local') { try { localStorage.removeItem('orcaRecent'); } catch {} $('q').value = ''; hist = -1; render(); return; } const v = $('q').value.trim(); if (v) { try { localStorage.setItem('orcaRecent', JSON.stringify([v, ...recents().filter(x => x !== v)].slice(0, 12))); } catch {} } _choose(i); };
 $('q').addEventListener('keydown', e => {
@@ -167,5 +169,6 @@ $('q').addEventListener('keydown', e => {
   hist = e.key === 'ArrowUp' ? Math.min(hist + 1, r.length - 1) : hist - 1;
   $('q').value = hist >= 0 ? r[hist] : ''; render();
 }, true);
-orca.on('open', () => { document.body.classList.remove('out'); cat = 'all'; hist = -1; render(); });
-function closeAnim() { document.body.classList.add('out'); setTimeout(() => orca.send('close'), 110); }
+let AC; const sfx = (f1, f2, d = .07, v = .035) => { if (!data.sounds) return; try { AC = AC || new AudioContext(); const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d + .03); o.connect(g).connect(AC.destination); o.start(); o.stop(t + d + .05); } catch {} };
+orca.on('open', () => { document.body.classList.remove('out'); cat = 'all'; hist = -1; render(); const cur = (data.pods || []).find(p => p.id === data.activeSpace); $('podchip').textContent = cur && data.pods.length > 1 ? cur.name : ''; sfx(520, 780); });
+function closeAnim() { sfx(560, 380, .06); document.body.classList.add('out'); setTimeout(() => orca.send('close'), 110); }
