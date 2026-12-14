@@ -1,84 +1,197 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Orca Hunt</title><style>
-:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#06121d;color:#e8f1fb;font:15px/1.5 "Segoe UI",system-ui,sans-serif}
-main{width:min(820px,95vw);text-align:center}h1{margin:0 0 2px;font-size:22px}p{margin:0 0 12px;color:#8fa6bd}
-canvas{width:100%;border-radius:16px;background:#0b2a45;box-shadow:0 20px 60px #0008;touch-action:none;cursor:none}
+:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#040e18;color:#e8f1fb;font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{width:min(940px,96vw);text-align:center}h1{margin:0 0 2px;font-size:22px}p{margin:0 0 12px;color:#8fa6bd}
+canvas{width:100%;border-radius:20px;background:#0b2a45;box-shadow:0 24px 70px #000a;touch-action:none;cursor:none}
 button{margin-top:12px;border:0;border-radius:99px;padding:9px 20px;background:#3b6df6;color:#fff;font:inherit;cursor:pointer}small{display:block;margin-top:8px;color:#6f879f}
 </style></head><body><main>
-<h1 id="t">You’re offline</h1><p id="s">Move with the mouse or ↑ ↓. Eat fish and seals, chain catches for combos, slip through the net gaps.</p>
-<canvas id="c" width="820" height="360"></canvas>
+<h1 id="t">You’re offline</h1><p id="s">Spin the wheel: hunt as the orca, or survive as the fish. Move with the mouse or arrow keys, Space for your special ability.</p>
+<canvas id="c" width="900" height="420"></canvas>
 <button id="retry">Retry page</button><small id="hi"></small></main>
 <script>
-const c = document.getElementById('c'), x = c.getContext('2d'), W = 820, H = 360, TOP = 52;
+const c = document.getElementById('c'), W = 900, H = 420, TOP = 58, TAU = Math.PI * 2, R = Math.random; let x = c.getContext('2d');
 const target = decodeURIComponent(location.hash.slice(1)), web = /^https?:\/\//.test(target);
 retry.onclick = () => { if (web) location.href = target; else location.reload(); };
 if (!web) { t.textContent = 'Orca Hunt'; retry.hidden = true; }
 addEventListener('online', () => { if (web) location.href = target; });
-let best = 0; try { best = +localStorage.getItem('orcaBest') || 0; } catch {}
-const showBest = () => { hi.textContent = 'Best: ' + best; }; showBest();
-let state = 'ready', oy = H / 2, ty = H / 2, vy = 0, keys = {}, things = [], fx = [], score = 0, combo = 1, comboT = 0, dist = 0, spd = 330, spawnT = 0, netT = 2, time = 0, flash = 0;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-function start() { things = []; fx = []; score = 0; combo = 1; comboT = 0; dist = 0; spd = 330; spawnT = .3; netT = 2.2; time = 0; oy = ty = H / 2; state = 'play'; }
-addEventListener('keydown', e => { if (['ArrowUp', 'ArrowDown', ' ', 'w', 's'].includes(e.key)) e.preventDefault(); keys[e.key] = true; if (state !== 'play' && (e.key === ' ' || e.key.startsWith('Arrow'))) start(); });
-addEventListener('keyup', e => { keys[e.key] = false; });
-c.addEventListener('pointermove', e => { const r = c.getBoundingClientRect(); ty = (e.clientY - r.top) / r.height * H; keys.ptr = true; });
-c.addEventListener('pointerdown', e => { const r = c.getBoundingClientRect(); ty = (e.clientY - r.top) / r.height * H; keys.ptr = true; if (state !== 'play') start(); });
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, k) => a + (b - a) * k;
+const store = { get: k => { try { return +localStorage.getItem(k) || 0; } catch { return 0; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+let best = { orca: store.get('orcaBest'), fish: store.get('fishBest') };
+const showBest = () => { hi.textContent = 'Best as orca: ' + best.orca + '  ·  Best as fish: ' + best.fish; }; showBest();
+const lin = (x0, y0, x1, y1, stops) => { const g = x.createLinearGradient(x0, y0, x1, y1); stops.forEach(([o, col]) => g.addColorStop(o, col)); return g; };
+// state
+let state = 'wheel', role = 'orca', wAng = 0, wVel = 0, wSpun = false, pickT = 0, P, things, hunters, allies, decoys, fx, score, combo, comboT, spd, dist, time, cd, abilT, banner, bannerT, shake, spawnT, netT, sealT, podT, off = 0, flash = 0;
+const keys = {}; let ptr = { x: 200, y: H / 2, on: false };
+const forced = /fish/.test(location.hash) ? 'fish' : /orca/.test(location.hash) ? 'orca' : null;
+function begin(r) {
+  role = r; state = 'play'; time = 0; dist = 0; score = 0; combo = 1; comboT = 0; spd = 300; cd = 0; abilT = 0; banner = ''; bannerT = 0; shake = 0; things = []; hunters = []; allies = []; decoys = []; fx = [];
+  P = { x: 170, y: H / 2, vx: 0, vy: 0, s: 15, face: 1 }; spawnT = .4; netT = r === 'orca' ? 2.5 : 14; sealT = 4; podT = 18;
+  if (r === 'fish') hunters.push({ x: -120, y: H / 2, vx: 0, vy: 0, stun: 0, face: 1 });
+}
+function action() {
+  if (state === 'wheel') { if (!wSpun) { wSpun = true; wVel = 15 + R() * 9; } }
+  else if (state === 'over') { state = 'wheel'; wSpun = false; }
+  else if (state === 'play' && cd <= 0) {
+    if (role === 'orca') { cd = 14; abilT = 3.4; allies = [-1, 1].map(d => ({ x: -140, y: clamp(P.y + d * 80, TOP + 20, H - 40), t: 0 })); say('Your pod answers the call!'); }
+    else { cd = 15; abilT = 5; decoys = Array.from({ length: 8 }, (_, i) => ({ x: P.x + Math.cos(i / 8 * TAU) * 60, y: P.y + Math.sin(i / 8 * TAU) * 40, a: i / 8 * TAU, life: 5 })); say('The school swarms to protect you!'); }
+  }
+}
+const say = s => { banner = s; bannerT = 2.2; };
+addEventListener('keydown', e => { if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault(); keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key.toLowerCase() === 'e') action(); });
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+const pt = e => { const r = c.getBoundingClientRect(); ptr = { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, on: true }; };
+c.addEventListener('pointermove', pt); c.addEventListener('pointerdown', e => { pt(e); if (e.button === 2) { action(); return; } if (state !== 'play') action(); });
+c.addEventListener('contextmenu', e => { e.preventDefault(); action(); });
+// ---------- spawning ----------
 function spawnFish() {
-  const n = 3 + (Math.random() * 3 | 0), cy = 80 + Math.random() * (H - 140), col = ['#ffb347', '#7ee0ff', '#c4f06a', '#ff8fb1'][Math.random() * 4 | 0];
-  for (let i = 0; i < n; i++) things.push({ k: 'fish', x: W + 30 + i * 30, y: cy + Math.sin(i * 1.3) * 24, c: col, ph: Math.random() * 6 });
+  if (role === 'orca') { const n = 3 + (R() * 4 | 0), cy = TOP + 40 + R() * (H - TOP - 90), col = ['#ffb347', '#6fd8ff', '#b6f05f', '#ff8fb1'][R() * 4 | 0]; for (let i = 0; i < n; i++) things.push({ k: 'fish', x: W + 30 + i * 26, y: cy + Math.sin(i * 1.4) * 26, size: 8 + R() * 3, c: col, ph: R() * 6, vy: 0 }); return; }
+  const r = R(), mx = clamp(P.s * 2.2, 22, 62); let size = r < .58 ? 6 + R() * Math.max(2, P.s * .8 - 6) : r < .82 ? P.s * (.92 + R() * .2) : P.s * (1.2 + R() * .9);
+  size = clamp(size, 6, mx); things.push({ k: 'fish', x: W + 40, y: TOP + 30 + R() * (H - TOP - 70), size, c: size > P.s * 1.1 ? '#ff6b6b' : size < P.s * .95 ? ['#7ee0ff', '#b6f05f', '#ffd166'][R() * 3 | 0] : '#e6c9ff', ph: R() * 6, vy: (R() - .5) * 30 });
 }
-function spawnNet() { const gap = Math.max(112, 150 - time * .6), gy = 90 + Math.random() * (H - 180); things.push({ k: 'net', x: W + 40, gy, gap }); things.push({ k: 'fish', x: W + 40, y: gy, c: '#ffe066', ph: 0, gold: true }); }
-function catchIt(o, p) { combo = Math.min(6, comboT > 0 ? combo + 1 : 1); comboT = 1.6; const v = p * combo; score += v; fx.push({ t: 0, x: o.x, y: o.y, txt: '+' + v }); for (let i = 0; i < 6; i++) fx.push({ t: 0, x: o.x, y: o.y, vx: (Math.random() - .5) * 160, vy: (Math.random() - .5) * 160, b: 1 }); }
-function die() { state = 'over'; flash = 1; const total = Math.floor(score + dist / 10); if (total > best) { best = total; try { localStorage.setItem('orcaBest', best); } catch {} showBest(); } }
-function drawOrca(px, py, tilt, t) {
-  x.save(); x.translate(px, py); x.rotate(tilt);
-  const sw = Math.sin(t * 9) * .35;
-  x.save(); x.translate(-60, -1); x.rotate(sw); x.fillStyle = '#0d1118'; x.beginPath(); x.moveTo(2, 0); x.quadraticCurveTo(-8, -15, -26, -22); x.quadraticCurveTo(-21, -8, -15, 0); x.quadraticCurveTo(-21, 8, -26, 22); x.quadraticCurveTo(-8, 15, 2, 0); x.fill(); x.restore();
-  x.fillStyle = '#0d1118'; x.beginPath(); x.moveTo(64, 3); x.bezierCurveTo(52, -14, 20, -21, -10, -17); x.bezierCurveTo(-34, -14, -48, -6, -62, -1); x.bezierCurveTo(-48, 5, -32, 14, -8, 19); x.bezierCurveTo(22, 21, 52, 15, 64, 3); x.fill();
-  x.beginPath(); x.moveTo(-2, -17); x.quadraticCurveTo(-6, -36, 14, -42); x.quadraticCurveTo(10, -28, 17, -17); x.fill();
-  x.save(); x.translate(26, 10); x.rotate(Math.sin(t * 6) * .12); x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(-4, 18, -24, 26); x.quadraticCurveTo(-12, 12, -14, 0); x.fill(); x.restore();
-  x.fillStyle = '#f4f7fa'; x.beginPath(); x.moveTo(54, 8); x.bezierCurveTo(30, 19, 0, 20, -28, 10); x.bezierCurveTo(-6, 11, 26, 10, 54, 8); x.fill();
-  x.beginPath(); x.ellipse(31, -7, 9, 3.6, -.4, 0, 7); x.fill();
-  x.fillStyle = '#8c97a6'; x.beginPath(); x.ellipse(-14, -15, 13, 3.2, .12, 0, 7); x.fill();
-  x.fillStyle = '#0d1118'; x.beginPath(); x.arc(40, -1, 2, 0, 7); x.fill(); x.restore();
+function spawnNet() { const gap = Math.max(120, 170 - time * .8), gy = TOP + 70 + R() * (H - TOP - 140); things.push({ k: 'net', x: W + 40, gy, gap }); if (role === 'orca') things.push({ k: 'fish', x: W + 40, y: gy, size: 12, c: '#ffe066', ph: 0, gold: true, vy: 0 }); }
+function pop(px, py, col, n = 8) { for (let i = 0; i < n; i++) fx.push({ p: 1, x: px, y: py, vx: (R() - .5) * 220, vy: (R() - .5) * 220, t: 0, col }); }
+function eat(o, pts, free) { if (!free) { combo = comboT > 0 ? Math.min(6, combo + 1) : 1; comboT = 1.6; } const v = free ? pts : pts * combo; score += v; fx.push({ txt: '+' + v, x: o.x, y: o.y, t: 0 }); pop(o.x, o.y, o.c || '#fff', 7); }
+function die(msg) { state = 'over'; shake = .6; flash = 1; const total = Math.floor(score + dist / 10); if (total > best[role]) { best[role] = total; store.set(role + 'Best', total); showBest(); } over = msg; }
+let over = '';
+// ---------- update ----------
+function update(dt) {
+  time += dt; spd = Math.min(560, 300 + time * 7); dist += spd * dt; off += spd * dt;
+  let kx = (keys.arrowright || keys.d ? 1 : 0) - (keys.arrowleft || keys.a ? 1 : 0), ky = (keys.arrowdown || keys.s ? 1 : 0) - (keys.arrowup || keys.w ? 1 : 0);
+  const max = role === 'orca' ? 400 : Math.max(190, 310 - P.s * 1.3); let tx = ptr.x, ty = ptr.y;
+  if (kx || ky) { tx = P.x + kx * 240; ty = P.y + ky * 240; ptr.on = false; }
+  const dx = tx - P.x, dy = ty - P.y, d = Math.hypot(dx, dy) || 1, sp = Math.min(max, d * 6);
+  P.vx = lerp(P.vx, dx / d * sp, Math.min(1, dt * 9)); P.vy = lerp(P.vy, dy / d * sp, Math.min(1, dt * 9));
+  P.x = clamp(P.x + P.vx * dt, 56, W - 56); P.y = clamp(P.y + P.vy * dt, TOP + 14, H - 30); if (Math.abs(P.vx) > 20) P.face = P.vx > 0 ? 1 : -1;
+  cd = Math.max(0, cd - dt); abilT = Math.max(0, abilT - dt); comboT -= dt; if (comboT <= 0) combo = 1; bannerT -= dt; shake = Math.max(0, shake - dt);
+  spawnT -= dt; if (spawnT <= 0) { spawnFish(); spawnT = role === 'orca' ? 1.15 + R() * .6 : .55 + R() * .35; }
+  netT -= dt; if (netT <= 0) { spawnNet(); netT = Math.max(2.2, (role === 'orca' ? 3.8 : 5.5) - time * .03); }
+  if (role === 'orca') { sealT -= dt; if (sealT <= 0) { things.push({ k: 'seal', x: W + 50, y: TOP + 2, size: 14 }); sealT = 5 + R() * 3; } }
+  for (const o of things) { o.x -= spd * dt * (o.k === 'fish' && role === 'fish' ? .55 + (o.size / 80) : 1); if (o.vy) o.y = clamp(o.y + o.vy * dt, TOP + 18, H - 30); }
+  const mx = P.x + (role === 'orca' ? 46 * P.face : 0);
+  for (const o of things) {
+    if (o.dead) continue;
+    if (role === 'orca') {
+      if (o.k === 'fish' && Math.hypot(o.x - mx, o.y - P.y) < 32) { o.dead = 1; eat(o, o.gold ? 5 : 1); }
+      else if (o.k === 'seal' && Math.hypot(o.x - mx, o.y - P.y) < 46) { o.dead = 1; eat(o, 6); }
+    } else if (o.k === 'fish') {
+      const dd = Math.hypot(o.x - P.x, o.y - P.y), rr = (o.size + P.s) * .75;
+      if (dd < rr) { if (P.s > o.size * 1.05) { o.dead = 1; P.s = Math.min(78, P.s + o.size * .17); eat(o, Math.round(o.size), true); } else if (o.size > P.s * 1.12) { die('Swallowed by a bigger fish'); } }
+    }
+    if (o.k === 'net' && Math.abs(o.x - P.x) < (role === 'orca' ? 44 : P.s + 6) && (P.y < o.gy - o.gap / 2 + 10 || P.y > o.gy + o.gap / 2 - 10)) die('Tangled in the net');
+  }
+  if (role === 'orca') {
+    allies.forEach(a => { a.t += dt; a.x += 640 * dt; for (const o of things) if (!o.dead && Math.abs(o.x - a.x) < 60 && Math.abs(o.y - a.y) < 46) { if (o.k === 'net') { o.dead = 1; pop(o.x, a.y, '#ff9a9a', 10); } else { o.dead = 1; eat(o, o.k === 'seal' ? 6 : 1, true); } } });
+    allies = allies.filter(a => a.x < W + 160);
+  } else {
+    podT -= dt; if (podT <= 0 && hunters.length < 3) { hunters.push({ x: -100, y: TOP + 40 + R() * (H - TOP - 90), vx: 0, vy: 0, stun: 0, face: 1 }); say('The orca called its pod!'); podT = 22; } else if (podT <= 0) podT = 22;
+    decoys.forEach(d => { d.life -= dt; d.a += dt * 2.4; d.x = lerp(d.x, P.x + Math.cos(d.a) * 70, dt * 5); d.y = lerp(d.y, P.y + Math.sin(d.a) * 46, dt * 5); }); decoys = decoys.filter(d => d.life > 0);
+    for (const h of hunters) {
+      h.stun = Math.max(0, h.stun - dt); let tg = P, bd = Math.hypot(P.x - h.x, P.y - h.y);
+      if (decoys.length) { tg = null; bd = 1e9; for (const d of decoys) { const dd = Math.hypot(d.x - h.x, d.y - h.y); if (dd < bd) { bd = dd; tg = d; } } }
+      const sp2 = (150 + time * 3.2) * (h.stun > 0 ? 0 : 1) * (bd < 170 ? 1.28 : 1), ax = tg.x - h.x, ay = tg.y - h.y, dl = Math.hypot(ax, ay) || 1;
+      h.vx = lerp(h.vx, ax / dl * Math.min(sp2, 330), Math.min(1, dt * 3)); h.vy = lerp(h.vy, ay / dl * Math.min(sp2, 330), Math.min(1, dt * 3)); h.x += h.vx * dt; h.y = clamp(h.y + h.vy * dt, TOP + 20, H - 30); h.face = h.vx >= 0 ? 1 : -1;
+      if (bd < 40) { if (tg === P) die('The orca caught you'); else { decoys.splice(decoys.indexOf(tg), 1); h.stun = .55; pop(tg.x, tg.y, '#bfe9ff', 10); } }
+    }
+  }
+  things = things.filter(o => o.x > -80 && !o.dead);
+  fx = fx.filter(f => (f.t += dt) < (f.p ? .6 : .9)); for (const f of fx) if (f.p) { f.x += f.vx * dt; f.y += f.vy * dt; }
+  if (role === 'fish' && P.s >= 40 && !P.grown) { P.grown = 1; say('You are growing fast!'); }
 }
-function drawFish(o, t) { x.save(); x.translate(o.x, o.y); x.rotate(Math.sin(t * 8 + o.ph) * .12); x.fillStyle = o.c; x.beginPath(); x.ellipse(0, 0, 11, 6, 0, 0, 7); x.fill(); x.beginPath(); x.moveTo(9, 0); x.lineTo(19, -6); x.lineTo(19, 6); x.fill(); if (o.gold) { x.strokeStyle = 'rgba(255,224,102,.5)'; x.lineWidth = 2; x.beginPath(); x.arc(0, 0, 18 + Math.sin(t * 6) * 2, 0, 7); x.stroke(); } x.restore(); }
-function drawSeal(o) { x.save(); x.translate(o.x, o.y); x.fillStyle = '#aeb8c4'; x.beginPath(); x.ellipse(0, 0, 24, 11, 0, 0, 7); x.fill(); x.beginPath(); x.arc(-22, -3, 8, 0, 7); x.fill(); x.fillStyle = '#1b2430'; x.beginPath(); x.arc(-25, -5, 1.8, 0, 7); x.fill(); x.restore(); }
-function drawNet(o) { x.strokeStyle = 'rgba(255,107,107,.9)'; x.lineWidth = 2; const L = o.x - 10, R = o.x + 10; for (const [a, b] of [[TOP - 8, o.gy - o.gap / 2], [o.gy + o.gap / 2, H]]) { x.fillStyle = 'rgba(255,107,107,.12)'; x.fillRect(L, a, 20, b - a); for (let y = a; y <= b; y += 14) { x.beginPath(); x.moveTo(L, y); x.lineTo(R, y); x.stroke(); } x.beginPath(); x.moveTo(o.x, a); x.lineTo(o.x, b); x.stroke(); } }
+// ---------- drawing ----------
+function cache(w, h, fn) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const keep = x; x = cv.getContext('2d'); fn(); x = keep; return cv; }
+const BG = cache(W, H, () => {
+  x.fillStyle = lin(0, 0, 0, H, [[0, '#2f93c7'], [.3, '#12527f'], [.7, '#06263f'], [1, '#020c16']]); x.fillRect(0, 0, W, H);
+  x.fillStyle = lin(0, H - 34, 0, H, [[0, 'rgba(120,100,70,0)'], [1, 'rgba(60,50,40,.9)']]); x.fillRect(0, H - 34, W, 34);
+});
+const HILLS = cache(W * 2, 110, () => { x.fillStyle = 'rgba(4,28,50,.85)'; x.beginPath(); x.moveTo(0, 110); for (let i = 0; i <= W * 2; i += 8) x.lineTo(i, 56 - 30 * Math.sin(i / W * TAU * 2) - 18 * Math.sin(i / W * TAU * 5) - 8 * Math.sin(i / W * TAU * 11)); x.lineTo(W * 2, 110); x.fill(); });
+const RAYS = cache(W + 400, H, () => { for (let i = 0; i < 6; i++) { const bx = i * 170 + 20; x.fillStyle = lin(bx, 0, bx + 120, H, [[0, 'rgba(160,225,255,.17)'], [1, 'rgba(160,225,255,0)']]); x.beginPath(); x.moveTo(bx, 0); x.lineTo(bx + 70, 0); x.lineTo(bx + 230, H); x.lineTo(bx + 90, H); x.fill(); } });
+const VIG = cache(W, H, () => { const vg = x.createRadialGradient(W / 2, H / 2, H * .35, W / 2, H / 2, H * .95); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,8,16,.55)'); x.fillStyle = vg; x.fillRect(0, 0, W, H); });
+function drawBg(t) {
+  x.drawImage(BG, 0, 0);
+  x.save(); x.globalCompositeOperation = 'lighter'; x.drawImage(RAYS, -150 + Math.sin(t * .25) * 70, 0); x.restore();
+  x.drawImage(HILLS, -((off * .08) % W), H - 110);
+  for (let i = 0; i < 8; i++) { const kx = ((i * 125 - off * .35) % (W + 120) + W + 120) % (W + 120) - 60, hh = 120 + (i * 37) % 80; x.strokeStyle = 'rgba(31,140,120,.55)'; x.lineWidth = 7; x.lineCap = 'round'; x.beginPath(); x.moveTo(kx, H); x.quadraticCurveTo(kx + Math.sin(t * 1.3 + i) * 22, H - hh * .5, kx + Math.sin(t * 1.3 + i + 1) * 30, H - hh); x.stroke(); }
+  x.fillStyle = 'rgba(255,255,255,.1)'; for (let i = 0; i < 22; i++) { const bx = ((i * 83 - off * (.6 + i % 4 * .2)) % W + W) % W, by = 60 + (i * 47 + Math.sin(t + i) * 8) % (H - 90); x.beginPath(); x.arc(bx, by, 1 + i % 3 * .7, 0, TAU); x.fill(); }
+  x.strokeStyle = 'rgba(200,240,255,.09)'; x.lineWidth = 2; for (let k = 0; k < 3; k++) { x.beginPath(); for (let i = 0; i <= W; i += 14) x.lineTo(i, 90 + k * 40 + Math.sin(i / 38 + t * 1.6 + k * 2) * 7); x.stroke(); }
+}
+function drawSurface(t) {
+  const sg = lin(0, TOP - 30, 0, TOP + 8, [[0, 'rgba(170,225,255,.65)'], [1, 'rgba(170,225,255,0)']]); x.fillStyle = sg; x.fillRect(0, TOP - 30, W, 38);
+  x.strokeStyle = 'rgba(255,255,255,.65)'; x.lineWidth = 2.5; x.beginPath(); for (let i = 0; i <= W; i += 8) x.lineTo(i, TOP - 6 + Math.sin(i / 24 + t * 2.4) * 3 + Math.sin(i / 9 + t * 4) * 1); x.stroke();
+  x.fillStyle = '#9fd8ff'; x.fillRect(0, 0, W, TOP - 30); x.fillStyle = lin(0, 0, 0, TOP - 28, [[0, '#d8f0ff'], [1, '#9fd8ff']]); x.fillRect(0, 0, W, TOP - 28);
+}
+function drawOrca(px, py, face, k, t, tilt, tint) {
+  x.save(); x.translate(px, py); x.scale(face * k, k); x.rotate(tilt * face);
+  const sw = Math.sin(t * 9) * .32, dark = tint || '#0a0e14';
+  x.save(); x.translate(-60, -1); x.rotate(sw); x.fillStyle = dark; x.beginPath(); x.moveTo(3, 0); x.quadraticCurveTo(-8, -15, -28, -24); x.quadraticCurveTo(-22, -8, -15, 0); x.quadraticCurveTo(-22, 8, -28, 24); x.quadraticCurveTo(-8, 15, 3, 0); x.fill(); x.restore();
+  x.fillStyle = lin(0, -22, 0, 22, [[0, dark], [.55, '#18263a'], [1, '#0a0e14']]); x.beginPath(); x.moveTo(66, 3); x.bezierCurveTo(54, -15, 22, -22, -10, -18); x.bezierCurveTo(-36, -15, -50, -6, -64, -1); x.bezierCurveTo(-50, 5, -34, 15, -8, 20); x.bezierCurveTo(24, 22, 54, 16, 66, 3); x.fill();
+  x.fillStyle = dark; x.beginPath(); x.moveTo(-2, -18); x.quadraticCurveTo(-7, -40, 16, -46); x.quadraticCurveTo(11, -30, 19, -18); x.fill();
+  x.save(); x.translate(28, 11); x.rotate(Math.sin(t * 6) * .12); x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(-4, 20, -26, 29); x.quadraticCurveTo(-13, 13, -15, 0); x.fill(); x.restore();
+  x.fillStyle = lin(0, 6, 0, 22, [[0, '#ffffff'], [1, '#cfdbe8']]); x.beginPath(); x.moveTo(56, 9); x.bezierCurveTo(32, 21, 0, 22, -30, 11); x.bezierCurveTo(-8, 12, 28, 11, 56, 9); x.fill();
+  x.beginPath(); x.ellipse(33, -8, 10, 3.8, -.4, 0, TAU); x.fill();
+  x.fillStyle = 'rgba(150,165,185,.85)'; x.beginPath(); x.ellipse(-15, -16, 14, 3.4, .12, 0, TAU); x.fill();
+  x.fillStyle = '#05080c'; x.beginPath(); x.arc(42, -1, 2.2, 0, TAU); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(42.8, -1.8, .8, 0, TAU); x.fill();
+  x.restore();
+}
+function drawFish(px, py, s, col, face, t, ph, gold) {
+  x.save(); x.translate(px, py); x.scale(face, 1); x.rotate(Math.sin(t * 8 + ph) * .1);
+  const rx = s * 1.3, ry = s * .66; x.fillStyle = col; x.globalAlpha = .9; x.beginPath(); x.moveTo(rx * .8, 0); x.lineTo(rx * 1.7, -ry * 1.1 + Math.sin(t * 12 + ph) * 2); x.lineTo(rx * 1.7, ry * 1.1 + Math.sin(t * 12 + ph) * 2); x.fill(); x.globalAlpha = 1;
+  x.beginPath(); x.moveTo(-rx * .2, -ry * .9); x.quadraticCurveTo(rx * .1, -ry * 1.8, rx * .5, -ry * .8); x.fill();
+  const g = x.createRadialGradient(-rx * .2, -ry * .5, 1, 0, 0, rx * 1.1); g.addColorStop(0, '#ffffff99'); g.addColorStop(.25, col); g.addColorStop(1, 'rgba(0,0,0,.45)'); x.fillStyle = col; x.beginPath(); x.ellipse(0, 0, rx, ry, 0, 0, TAU); x.fill(); x.fillStyle = g; x.fill();
+  x.strokeStyle = 'rgba(0,0,0,.18)'; x.lineWidth = Math.max(1, s * .07); x.beginPath(); x.arc(-rx * .35, 0, ry * .8, -.9, .9); x.stroke();
+  x.fillStyle = '#fff'; x.beginPath(); x.arc(-rx * .62, -ry * .18, Math.max(1.5, s * .17), 0, TAU); x.fill(); x.fillStyle = '#10151c'; x.beginPath(); x.arc(-rx * .66, -ry * .18, Math.max(.8, s * .09), 0, TAU); x.fill();
+  if (gold) { x.strokeStyle = 'rgba(255,224,102,.6)'; x.lineWidth = 2; x.beginPath(); x.arc(0, 0, s * 2 + Math.sin(t * 6) * 2, 0, TAU); x.stroke(); }
+  x.restore();
+}
+function drawSeal(o, t) { x.save(); x.translate(o.x, o.y + Math.sin(t * 3) * 2); x.fillStyle = lin(0, -12, 0, 14, [[0, '#c3ccd6'], [1, '#7f8a97']]); x.beginPath(); x.ellipse(0, 0, 27, 12, 0, 0, TAU); x.fill(); x.beginPath(); x.arc(-25, -4, 9, 0, TAU); x.fill(); x.beginPath(); x.moveTo(27, 0); x.lineTo(40, -8); x.lineTo(40, 8); x.fill(); x.fillStyle = '#1b2430'; x.beginPath(); x.arc(-29, -6, 2, 0, TAU); x.arc(-33, -2, 1.6, 0, TAU); x.fill(); x.strokeStyle = '#e8eef4'; x.lineWidth = 1; x.beginPath(); x.moveTo(-33, -1); x.lineTo(-42, -3); x.moveTo(-33, 1); x.lineTo(-42, 2); x.stroke(); x.restore(); }
+function drawNet(o, t) { const L = o.x - 12; for (const [a, b] of [[TOP - 10, o.gy - o.gap / 2], [o.gy + o.gap / 2, H]]) { x.fillStyle = 'rgba(255,107,107,.12)'; x.fillRect(L, a, 24, b - a); x.strokeStyle = 'rgba(255,120,120,.85)'; x.lineWidth = 1.6; for (let y = a; y <= b; y += 14) { x.beginPath(); x.moveTo(L, y); x.lineTo(L + 24, y + Math.sin(t * 2 + y) * 2); x.stroke(); } for (let xx = 0; xx <= 24; xx += 12) { x.beginPath(); x.moveTo(L + xx, a); x.lineTo(L + xx, b); x.stroke(); } x.fillStyle = '#ffb3b3'; for (let y = a; y <= b; y += 28) { x.beginPath(); x.arc(L + 12, y, 2.4, 0, TAU); x.fill(); } } }
+function pill(px, py, w, h, fill) { x.fillStyle = fill; x.beginPath(); x.roundRect(px, py, w, h, h / 2); x.fill(); }
+function hud(t) {
+  const total = Math.floor(score + dist / 10); pill(14, 12, 150, 34, 'rgba(6,20,34,.55)'); x.fillStyle = '#fff'; x.textAlign = 'left'; x.font = 'bold 19px system-ui'; x.fillText(total, 30, 36); x.font = '11px system-ui'; x.fillStyle = '#9fc4e6'; x.fillText(role === 'orca' ? 'ORCA' : 'FISH', 112, 34);
+  if (combo > 1) { x.fillStyle = '#ffe066'; x.font = 'bold 15px system-ui'; x.fillText('x' + combo + ' combo', 18, 66); x.fillRect(18, 72, 66 * Math.max(0, comboT) / 1.6, 3); }
+  if (role === 'fish') { pill(W - 188, 12, 174, 22, 'rgba(6,20,34,.55)'); x.fillStyle = lin(0, 0, 174, 0, [[0, '#7ee0ff'], [1, '#b6f05f']]); x.beginPath(); x.roundRect(W - 186, 14, Math.max(10, 170 * P.s / 78), 18, 9); x.fill(); x.fillStyle = '#fff'; x.font = '11px system-ui'; x.textAlign = 'center'; x.fillText('SIZE', W - 101, 28); }
+  const cx = W - 46, cy = H - 44, rdy = cd <= 0; x.fillStyle = 'rgba(6,20,34,.6)'; x.beginPath(); x.arc(cx, cy, 28, 0, TAU); x.fill(); x.lineWidth = 4; x.strokeStyle = 'rgba(255,255,255,.2)'; x.beginPath(); x.arc(cx, cy, 24, 0, TAU); x.stroke();
+  x.strokeStyle = rdy ? '#6fe3a5' : '#8fb8dc'; x.beginPath(); x.arc(cx, cy, 24, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - cd / (role === 'orca' ? 14 : 15))); x.stroke();
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = 'bold 11px system-ui'; x.fillText(rdy ? 'SPACE' : Math.ceil(cd) + 's', cx, cy + 4); x.font = '11px system-ui'; x.fillStyle = '#9fc4e6'; x.fillText(role === 'orca' ? 'Call pod' : 'Call school', cx, cy - 36);
+  if (bannerT > 0) { const a = Math.min(1, bannerT * 2); x.globalAlpha = a; pill(W / 2 - 150, TOP + 26, 300, 34, 'rgba(6,20,34,.7)'); x.fillStyle = '#fff'; x.font = 'bold 14px system-ui'; x.textAlign = 'center'; x.fillText(banner, W / 2, TOP + 48); x.globalAlpha = 1; }
+}
+function drawWheel(t) {
+  const cx = W / 2, cy = H / 2 + 34, r = 128, n = 8, step = TAU / n;
+  x.fillStyle = 'rgba(3,12,22,.55)'; x.fillRect(0, 0, W, H); x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = 'bold 26px system-ui'; x.fillText('Spin to choose your fate', W / 2, 52);
+  x.font = '13px system-ui'; x.fillStyle = '#9fc4e6'; x.fillText(wSpun ? (state === 'picked' ? '' : 'Spinning…') : 'Click or press Space to spin', W / 2, 74);
+  x.save(); x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 30; x.fillStyle = '#0b1a2a'; x.beginPath(); x.arc(cx, cy, r + 10, 0, TAU); x.fill(); x.restore();
+  for (let i = 0; i < n; i++) { const a0 = wAng + i * step; x.fillStyle = i % 2 ? '#ff9f43' : '#2f6df6'; x.beginPath(); x.moveTo(cx, cy); x.arc(cx, cy, r, a0, a0 + step); x.fill(); x.strokeStyle = 'rgba(255,255,255,.25)'; x.lineWidth = 2; x.stroke(); x.save(); x.translate(cx, cy); x.rotate(a0 + step / 2); x.fillStyle = '#fff'; x.font = 'bold 15px system-ui'; x.textAlign = 'right'; x.fillText(i % 2 ? 'FISH' : 'ORCA', r - 18, 5); x.restore(); }
+  x.fillStyle = '#0b1a2a'; x.beginPath(); x.arc(cx, cy, 26, 0, TAU); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(cx, cy, 9, 0, TAU); x.fill();
+  x.fillStyle = '#fff'; x.beginPath(); x.moveTo(cx, cy - r - 4); x.lineTo(cx - 13, cy - r - 30); x.lineTo(cx + 13, cy - r - 30); x.fill();
+  if (state === 'picked') { x.fillStyle = 'rgba(3,12,22,.7)'; x.fillRect(0, cy - 44, W, 88); x.fillStyle = '#fff'; x.font = 'bold 34px system-ui'; x.fillText('You are the ' + role.toUpperCase() + '!', W / 2, cy + 4); x.font = '14px system-ui'; x.fillStyle = '#9fc4e6'; x.fillText(role === 'orca' ? 'Hunt the fish. Call your pod to sweep the sea.' : 'Eat smaller fish to grow. Escape the orca. Call your school.', W / 2, cy + 30); }
+}
 let last = 0;
 function frame(ts) {
   requestAnimationFrame(frame); const dt = Math.min(.04, (ts - last) / 1000 || 0); last = ts; const t = ts / 1000;
-  if (state === 'play') {
-    time += dt; spd = Math.min(640, 330 + time * 9); dist += spd * dt;
-    const kv = (keys.ArrowDown || keys.s ? 1 : 0) - (keys.ArrowUp || keys.w ? 1 : 0);
-    if (kv) { keys.ptr = false; ty = clamp(ty + kv * 430 * dt, TOP, H - 20); }
-    ty = clamp(ty, TOP, H - 20); const py = oy; oy += (ty - oy) * Math.min(1, dt * 11); vy = (oy - py) / dt;
-    spawnT -= dt; if (spawnT <= 0) { spawnFish(); if (Math.random() < .3) things.push({ k: 'seal', x: W + 50, y: TOP + 4 }); spawnT = 1.1 + Math.random() * .7; }
-    netT -= dt; if (netT <= 0) { spawnNet(); netT = Math.max(2.1, 3.6 - time * .03); }
-    comboT -= dt; if (comboT <= 0) combo = 1;
-    for (const o of things) o.x -= spd * dt;
-    for (const o of things) {
-      if (o.done) continue;
-      if (o.k === 'fish' && Math.hypot(o.x - 120, o.y - oy) < 30) { o.done = true; catchIt(o, o.gold ? 5 : 1); }
-      else if (o.k === 'seal' && Math.abs(o.x - 120) < 44 && Math.abs(o.y - oy) < 30) { o.done = true; catchIt(o, 6); }
-      else if (o.k === 'net' && Math.abs(o.x - 120) < 40 && (oy < o.gy - o.gap / 2 + 12 || oy > o.gy + o.gap / 2 - 12)) die();
-    }
-    things = things.filter(o => o.x > -60 && !o.done);
+  if (state === 'play') update(dt); else if (state !== 'over') off += 40 * dt;
+  if (state === 'wheel' && wSpun) { wAng += wVel * dt; wVel *= Math.exp(-dt * 1.05); if (wVel < .06) { const a = (((-Math.PI / 2 - wAng) % TAU) + TAU) % TAU; role = Math.floor(a / (TAU / 8)) % 2 ? 'fish' : 'orca'; state = 'picked'; pickT = 1.8; } }
+  else if (state === 'wheel') wAng += dt * .25;
+  if (state === 'picked') { pickT -= dt; if (pickT <= 0) begin(role); }
+  if (forced && state === 'wheel') begin(forced);
+  x.save(); if (shake > 0) x.translate((R() - .5) * 14 * shake, (R() - .5) * 14 * shake);
+  drawBg(t);
+  if (state === 'play' || state === 'over') {
+    things.forEach(o => (o.k === 'fish' ? drawFish(o.x, o.y, o.size, o.c, -1, t, o.ph, o.gold) : o.k === 'seal' ? drawSeal(o, t) : drawNet(o, t)));
+    allies.forEach(a => { drawOrca(a.x, a.y, 1, .8, t, 0, '#10253b'); x.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 1; i < 6; i++) { x.beginPath(); x.arc(a.x - 50 - i * 16, a.y + Math.sin(i + t * 8) * 4, 3, 0, TAU); x.fill(); } });
+    decoys.forEach(d => drawFish(d.x, d.y, 8, '#9be9ff', 1, t, d.a, false));
+    hunters.forEach(h => drawOrca(h.x, h.y, h.face, 1, t, clamp(h.vy / 700, -.3, .3), h.stun > 0 ? '#2a3c52' : null));
+    if (role === 'orca') drawOrca(P.x, P.y, P.face, 1, t, clamp(P.vy / 900, -.4, .4));
+    else drawFish(P.x, P.y, P.s, '#ffb347', P.face, t, 0, false);
+    if (state === 'play' && R() < .6) fx.push({ p: 1, x: P.x - P.face * (role === 'orca' ? 60 : P.s), y: P.y + (R() - .5) * 12, vx: -P.face * 40, vy: -20, t: 0, col: '#fff', b: 1 });
   }
-  const gr = x.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#1b6a9a'); gr.addColorStop(.35, '#0f4468'); gr.addColorStop(1, '#04121f'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
-  x.fillStyle = 'rgba(255,255,255,.05)'; for (let i = 0; i < 4; i++) { const sx = (i * 230 - t * 30) % (W + 200); x.beginPath(); x.moveTo(sx, 0); x.lineTo(sx + 60, 0); x.lineTo(sx + 160, H); x.lineTo(sx + 90, H); x.fill(); }
-  x.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 14; i++) { const bx = ((i * 71 - t * (40 + i * 6)) % W + W) % W; x.beginPath(); x.arc(bx, 70 + (i * 37) % (H - 90), 1.5 + i % 3, 0, 7); x.fill(); }
-  if (state === 'play') { x.strokeStyle = 'rgba(255,255,255,' + Math.min(.18, (spd - 300) / 1800) + ')'; x.lineWidth = 1.5; for (let i = 0; i < 8; i++) { const ly = (i * 53 + t * 90) % H, lx = ((i * 131 - t * spd) % W + W) % W; x.beginPath(); x.moveTo(lx, ly); x.lineTo(lx + 60, ly); x.stroke(); } }
-  const sg = x.createLinearGradient(0, TOP - 24, 0, TOP + 6); sg.addColorStop(0, '#8fd3ff'); sg.addColorStop(1, 'rgba(143,211,255,0)'); x.fillStyle = sg; x.fillRect(0, TOP - 24, W, 30);
-  x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 2; x.beginPath(); for (let i = 0; i <= W; i += 10) x.lineTo(i, TOP - 6 + Math.sin(i / 26 + t * 2.4) * 3); x.stroke();
-  things.forEach(o => (o.k === 'fish' ? drawFish(o, t) : o.k === 'seal' ? drawSeal(o) : drawNet(o)));
-  if (state === 'play' && Math.random() < .6) fx.push({ t: 0, x: 62, y: oy + (Math.random() - .5) * 14, vx: -spd * .4, vy: (Math.random() - .5) * 20, b: 1 });
-  fx = fx.filter(p => (p.t += dt) < (p.b ? .7 : .8)); for (const p of fx) { if (p.b) { p.x += p.vx * dt; p.y += p.vy * dt; x.fillStyle = 'rgba(255,255,255,' + (.5 - p.t * .6) + ')'; x.beginPath(); x.arc(p.x, p.y, 2.5, 0, 7); x.fill(); } else { x.fillStyle = 'rgba(255,238,150,' + (1 - p.t / .8) + ')'; x.font = 'bold 18px system-ui'; x.textAlign = 'center'; x.fillText(p.txt, p.x, p.y - 20 - p.t * 40); } }
-  drawOrca(120, oy, clamp(vy / 900, -.4, .4), t);
-  x.textAlign = 'left'; x.fillStyle = '#fff'; x.font = 'bold 22px system-ui'; x.fillText(Math.floor(score + dist / 10), 18, 34);
-  if (combo > 1) { x.fillStyle = '#ffe066'; x.font = 'bold 16px system-ui'; x.fillText('x' + combo + ' combo', 18, 56); x.fillRect(18, 62, 70 * Math.max(0, comboT) / 1.6, 3); }
-  if (state !== 'play') { x.fillStyle = 'rgba(3,10,18,.55)'; x.fillRect(0, 0, W, H); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = 'bold 30px system-ui'; x.fillText(state === 'over' ? 'Caught! ' + Math.floor(score + dist / 10) : 'Orca Hunt', W / 2, H / 2 - 8); x.font = '15px system-ui'; x.fillText(state === 'over' ? 'Click or press Space to hunt again' : 'Move the mouse or press ↑ ↓ to start', W / 2, H / 2 + 22); }
-  window.__g = { state, score, combo, spd: Math.round(spd), n: things.length };
+  if (state !== 'wheel' && state !== 'picked') drawSurface(t); else drawSurface(t);
+  for (const f of fx || []) { if (f.p) { x.fillStyle = f.b ? 'rgba(255,255,255,' + (.4 - f.t * .6) + ')' : f.col; x.globalAlpha = Math.max(0, 1 - f.t / .6); x.beginPath(); x.arc(f.x, f.y, f.b ? 2.4 : 3, 0, TAU); x.fill(); x.globalAlpha = 1; } else { x.fillStyle = 'rgba(255,238,150,' + (1 - f.t / .9) + ')'; x.font = 'bold 17px system-ui'; x.textAlign = 'center'; x.fillText(f.txt, f.x, f.y - 18 - f.t * 40); } }
+  x.drawImage(VIG, 0, 0);
+  if (state === 'play') hud(t);
+  if (flash > 0) { x.fillStyle = 'rgba(255,80,80,' + flash * .35 + ')'; x.fillRect(0, 0, W, H); flash = Math.max(0, flash - dt * 2.5); }
+  x.restore();
+  if (state === 'wheel' || state === 'picked') drawWheel(t);
+  if (state === 'over') { x.fillStyle = 'rgba(3,10,18,.62)'; x.fillRect(0, 0, W, H); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = 'bold 32px system-ui'; x.fillText(over, W / 2, H / 2 - 30); x.font = 'bold 22px system-ui'; x.fillText('Score ' + Math.floor(score + dist / 10) + '   ·   Best ' + best[role], W / 2, H / 2 + 8); x.font = '14px system-ui'; x.fillStyle = '#9fc4e6'; x.fillText('Click or press Space to spin the wheel again', W / 2, H / 2 + 40); }
+  window.__f = (window.__f || 0) + 1; window.__g = { state, role, score: Math.floor(score), size: P ? Math.round(P.s) : 0, hunters: hunters ? hunters.length : 0, cd: Math.round(cd || 0) };
 }
 requestAnimationFrame(frame);
 </script></body></html>

@@ -242,7 +242,7 @@ function ensurePeek() {
   peek.setVisible(false);
   attachShortcuts(peek.webContents);
   win.contentView.addChildView(peek);
-  peek.webContents.loadFile(path.join(__dirname, 'ui', 'index.html'), { hash: 'peek' });
+  peek.webContents.loadFile(path.join(__dirname, 'ui', 'shell.html'));
   return peek;
 }
 function peekBounds() {
@@ -1014,7 +1014,7 @@ function createWindow() {
   if (S.maximized) win.maximize();
   win.once('ready-to-show', () => { win.show(); try { applyAppIcon(); } catch {} });
   sideW = settings.autoHideSidebar ? 0 : settings.sidebarWidth;
-  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  win.loadFile(path.join(__dirname, 'ui', 'shell.html'));
   win.on('resize', () => {
     layout();
     if (peekOpen && peek) peek.setBounds(peekBounds());
@@ -2002,7 +2002,7 @@ cmdActions = () => [{ name: 'podedit', label: 'Edit this pod…', hint: '' }, { 
 
 // ---------- startup timing and the smoke test (npm test) ----------
 app.on('browser-window-created', (e, w) => w.once('ready-to-show', () => { global.__readyMs = global.__readyMs || Math.round(process.uptime() * 1000); }));
-if (process.argv.includes('--smoke')) app.whenReady().then(() => setTimeout(() => require('./test/smoke.js')({ app, win: () => win, S, settings: () => settings, newTab, openCmd, closeCmd, runAction, activeWC, cmdV: () => cmdV, cmdOpen: () => cmdOpen, openSettings, TOUR_URL, OFFLINE_URL, findTab, closeTab }), 3500));
+if (process.argv.includes('--smoke')) app.whenReady().then(() => setTimeout(() => require('./test/smoke.js')({ app, win: () => win, S, settings: () => settings, newTab, openCmd, closeCmd, runAction, activeWC, cmdV: () => cmdV, cmdOpen: () => cmdOpen, openSettings, TOUR_URL, OFFLINE_URL, findTab, closeTab, toast }), 3500));
 
 // ---------- Orcword master password: a second lock on top of Windows encryption ----------
 // With a master password set, every saved password is first encrypted with a key made from that password (scrypt + AES-256-GCM),
@@ -2112,3 +2112,8 @@ cmdActions = () => {
   const imp = [['chrome', 'Chrome', 'Google', 'Chrome'], ['edge', 'Edge', 'Microsoft', 'Edge'], ['brave', 'Brave', 'BraveSoftware', 'Brave-Browser']].filter(x => has(x[2], x[3])).map(x => ({ name: 'import:' + x[0], label: 'Import bookmarks from ' + x[1], hint: '' }));
   return [..._cmdActionsI(), ...imp];
 };
+
+// the sidebar and its hover peek are gone: Spotlight is the whole interface, ui/shell.html only shows toasts
+ensurePeek = () => null;
+showPeek = () => {};
+hidePeek = () => { peekOpen = false; };
