@@ -21,12 +21,12 @@ const showBest = () => { hi.textContent = 'Best as orca: ' + best.orca + '  ·  
 const lin = (x0, y0, x1, y1, stops) => { const g = x.createLinearGradient(x0, y0, x1, y1); stops.forEach(([o, col]) => g.addColorStop(o, col)); return g; };
 // state
 let state = 'wheel', role = 'orca', wAng = 0, wVel = 0, wSpun = false, pickT = 0, P, things, hunters, allies, decoys, fx, score, combo, comboT, spd, dist, time, cd, abilT, banner, bannerT, shake, spawnT, netT, sealT, podT, off = 0, flash = 0;
-const keys = {}; let ptr = { x: 200, y: H / 2, on: false };
+const keys = {}; let ptr = { x: 200, y: H / 2, on: false }, mode = 'mouse';
 const forced = /fish/.test(location.hash) ? 'fish' : /orca/.test(location.hash) ? 'orca' : null;
 function begin(r) {
   role = r; state = 'play'; time = 0; dist = 0; score = 0; combo = 1; comboT = 0; spd = 300; cd = 0; abilT = 0; banner = ''; bannerT = 0; shake = 0; things = []; hunters = []; allies = []; decoys = []; fx = [];
-  P = { x: 170, y: H / 2, vx: 0, vy: 0, s: 15, face: 1 }; spawnT = .4; netT = r === 'orca' ? 2.5 : 14; sealT = 4; podT = 18;
-  if (r === 'fish') hunters.push({ x: -120, y: H / 2, vx: 0, vy: 0, stun: 0, face: 1 });
+  P = { x: 170, y: H / 2, vx: 0, vy: 0, s: 15, face: 1 }; spawnT = .4; netT = r === 'orca' ? 2.5 : 20; sealT = 4; podT = 28;
+  if (r === 'fish') hunters.push({ x: -430, y: H / 2, vx: 0, vy: 0, stun: 0, face: 1 });
 }
 function action() {
   if (state === 'wheel') { if (!wSpun) { wSpun = true; wVel = 15 + R() * 9; } }
@@ -39,16 +39,16 @@ function action() {
 const say = s => { banner = s; bannerT = 2.2; };
 addEventListener('keydown', e => { if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault(); keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key.toLowerCase() === 'e') action(); });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
-const pt = e => { const r = c.getBoundingClientRect(); ptr = { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, on: true }; };
+const pt = e => { const r = c.getBoundingClientRect(); ptr = { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, on: true }; mode = 'mouse'; };
 c.addEventListener('pointermove', pt); c.addEventListener('pointerdown', e => { pt(e); if (e.button === 2) { action(); return; } if (state !== 'play') action(); });
 c.addEventListener('contextmenu', e => { e.preventDefault(); action(); });
 // ---------- spawning ----------
 function spawnFish() {
   if (role === 'orca') { const n = 3 + (R() * 4 | 0), cy = TOP + 40 + R() * (H - TOP - 90), col = ['#ffb347', '#6fd8ff', '#b6f05f', '#ff8fb1'][R() * 4 | 0]; for (let i = 0; i < n; i++) things.push({ k: 'fish', x: W + 30 + i * 26, y: cy + Math.sin(i * 1.4) * 26, size: 8 + R() * 3, c: col, ph: R() * 6, vy: 0 }); return; }
-  const r = R(), mx = clamp(P.s * 2.2, 22, 62); let size = r < .58 ? 6 + R() * Math.max(2, P.s * .8 - 6) : r < .82 ? P.s * (.92 + R() * .2) : P.s * (1.2 + R() * .9);
+  const r = R(), mx = clamp(P.s * 2.2, 22, 62); let size = r < .64 ? 6 + R() * Math.max(2, P.s * .8 - 6) : r < .9 ? P.s * (.92 + R() * .2) : P.s * (1.25 + R() * .8);
   size = clamp(size, 6, mx); things.push({ k: 'fish', x: W + 40, y: TOP + 30 + R() * (H - TOP - 70), size, c: size > P.s * 1.1 ? '#ff6b6b' : size < P.s * .95 ? ['#7ee0ff', '#b6f05f', '#ffd166'][R() * 3 | 0] : '#e6c9ff', ph: R() * 6, vy: (R() - .5) * 30 });
 }
-function spawnNet() { const gap = Math.max(120, 170 - time * .8), gy = TOP + 70 + R() * (H - TOP - 140); things.push({ k: 'net', x: W + 40, gy, gap }); if (role === 'orca') things.push({ k: 'fish', x: W + 40, y: gy, size: 12, c: '#ffe066', ph: 0, gold: true, vy: 0 }); }
+function spawnNet() { const gap = role === 'orca' ? Math.max(120, 170 - time * .8) : Math.max(150, 200 - time * .4), gy = TOP + 70 + R() * (H - TOP - 140); things.push({ k: 'net', x: W + 40, gy, gap }); if (role === 'orca') things.push({ k: 'fish', x: W + 40, y: gy, size: 12, c: '#ffe066', ph: 0, gold: true, vy: 0 }); }
 function pop(px, py, col, n = 8) { for (let i = 0; i < n; i++) fx.push({ p: 1, x: px, y: py, vx: (R() - .5) * 220, vy: (R() - .5) * 220, t: 0, col }); }
 function eat(o, pts, free) { if (!free) { combo = comboT > 0 ? Math.min(6, combo + 1) : 1; comboT = 1.6; } const v = free ? pts : pts * combo; score += v; fx.push({ txt: '+' + v, x: o.x, y: o.y, t: 0 }); pop(o.x, o.y, o.c || '#fff', 7); }
 function die(msg) { state = 'over'; shake = .6; flash = 1; const total = Math.floor(score + dist / 10); if (total > best[role]) { best[role] = total; store.set(role + 'Best', total); showBest(); } over = msg; }
@@ -57,17 +57,17 @@ let over = '';
 function update(dt) {
   time += dt; spd = Math.min(560, 300 + time * 7); dist += spd * dt; off += spd * dt;
   let kx = (keys.arrowright || keys.d ? 1 : 0) - (keys.arrowleft || keys.a ? 1 : 0), ky = (keys.arrowdown || keys.s ? 1 : 0) - (keys.arrowup || keys.w ? 1 : 0);
-  const max = role === 'orca' ? 400 : Math.max(190, 310 - P.s * 1.3); let tx = ptr.x, ty = ptr.y;
-  if (kx || ky) { tx = P.x + kx * 240; ty = P.y + ky * 240; ptr.on = false; }
+  const max = role === 'orca' ? 400 : Math.max(250, 345 - P.s * .9); let tx = P.x, ty = P.y;
+  if (kx || ky) { mode = 'key'; tx = P.x + kx * 240; ty = P.y + ky * 240; } else if (mode === 'mouse') { tx = ptr.x; ty = ptr.y; }
   const dx = tx - P.x, dy = ty - P.y, d = Math.hypot(dx, dy) || 1, sp = Math.min(max, d * 6);
-  P.vx = lerp(P.vx, dx / d * sp, Math.min(1, dt * 9)); P.vy = lerp(P.vy, dy / d * sp, Math.min(1, dt * 9));
-  P.x = clamp(P.x + P.vx * dt, 56, W - 56); P.y = clamp(P.y + P.vy * dt, TOP + 14, H - 30); if (Math.abs(P.vx) > 20) P.face = P.vx > 0 ? 1 : -1;
+  P.vx = lerp(P.vx, dx / d * sp, Math.min(1, dt * 13)); P.vy = lerp(P.vy, dy / d * sp, Math.min(1, dt * 13));
+  P.x = clamp(P.x + P.vx * dt, 70, role === 'orca' ? 330 : W - 56); P.y = clamp(P.y + P.vy * dt, TOP + 14, H - 30); if (role === 'orca') P.face = 1; else if (Math.abs(P.vx) > 20) P.face = P.vx > 0 ? 1 : -1;
   cd = Math.max(0, cd - dt); abilT = Math.max(0, abilT - dt); comboT -= dt; if (comboT <= 0) combo = 1; bannerT -= dt; shake = Math.max(0, shake - dt);
-  spawnT -= dt; if (spawnT <= 0) { spawnFish(); spawnT = role === 'orca' ? 1.15 + R() * .6 : .55 + R() * .35; }
-  netT -= dt; if (netT <= 0) { spawnNet(); netT = Math.max(2.2, (role === 'orca' ? 3.8 : 5.5) - time * .03); }
+  spawnT -= dt; if (spawnT <= 0) { spawnFish(); spawnT = role === 'orca' ? 1.15 + R() * .6 : .42 + R() * .3; }
+  netT -= dt; if (netT <= 0) { spawnNet(); netT = role === 'orca' ? Math.max(2.2, 3.8 - time * .03) : 8; }
   if (role === 'orca') { sealT -= dt; if (sealT <= 0) { things.push({ k: 'seal', x: W + 50, y: TOP + 2, size: 14 }); sealT = 5 + R() * 3; } }
   for (const o of things) { o.x -= spd * dt * (o.k === 'fish' && role === 'fish' ? .55 + (o.size / 80) : 1); if (o.vy) o.y = clamp(o.y + o.vy * dt, TOP + 18, H - 30); }
-  const mx = P.x + (role === 'orca' ? 46 * P.face : 0);
+  const mx = P.x + (role === 'orca' ? 38 : 0);
   for (const o of things) {
     if (o.dead) continue;
     if (role === 'orca') {
@@ -75,22 +75,22 @@ function update(dt) {
       else if (o.k === 'seal' && Math.hypot(o.x - mx, o.y - P.y) < 46) { o.dead = 1; eat(o, 6); }
     } else if (o.k === 'fish') {
       const dd = Math.hypot(o.x - P.x, o.y - P.y), rr = (o.size + P.s) * .75;
-      if (dd < rr) { if (P.s > o.size * 1.05) { o.dead = 1; P.s = Math.min(78, P.s + o.size * .17); eat(o, Math.round(o.size), true); } else if (o.size > P.s * 1.12) { die('Swallowed by a bigger fish'); } }
+      if (dd < rr) { if (P.s > o.size * 1.05) { o.dead = 1; P.s = Math.min(78, P.s + o.size * .17); eat(o, Math.round(o.size), true); } else if (o.size > P.s * 1.12 && dd < rr * .85) { die('Swallowed by a bigger fish'); } }
     }
-    if (o.k === 'net' && Math.abs(o.x - P.x) < (role === 'orca' ? 44 : P.s + 6) && (P.y < o.gy - o.gap / 2 + 10 || P.y > o.gy + o.gap / 2 - 10)) die('Tangled in the net');
+    if (o.k === 'net' && Math.abs(o.x - P.x) < (role === 'orca' ? 34 : P.s + 6) && (P.y < o.gy - o.gap / 2 + 10 || P.y > o.gy + o.gap / 2 - 10)) die('Tangled in the net');
   }
   if (role === 'orca') {
     allies.forEach(a => { a.t += dt; a.x += 640 * dt; for (const o of things) if (!o.dead && Math.abs(o.x - a.x) < 60 && Math.abs(o.y - a.y) < 46) { if (o.k === 'net') { o.dead = 1; pop(o.x, a.y, '#ff9a9a', 10); } else { o.dead = 1; eat(o, o.k === 'seal' ? 6 : 1, true); } } });
     allies = allies.filter(a => a.x < W + 160);
   } else {
-    podT -= dt; if (podT <= 0 && hunters.length < 3) { hunters.push({ x: -100, y: TOP + 40 + R() * (H - TOP - 90), vx: 0, vy: 0, stun: 0, face: 1 }); say('The orca called its pod!'); podT = 22; } else if (podT <= 0) podT = 22;
+    podT -= dt; if (podT <= 0 && hunters.length < 3) { hunters.push({ x: -100, y: TOP + 40 + R() * (H - TOP - 90), vx: 0, vy: 0, stun: 0, face: 1 }); say('The orca called its pod!'); podT = 30; } else if (podT <= 0) podT = 30;
     decoys.forEach(d => { d.life -= dt; d.a += dt * 2.4; d.x = lerp(d.x, P.x + Math.cos(d.a) * 70, dt * 5); d.y = lerp(d.y, P.y + Math.sin(d.a) * 46, dt * 5); }); decoys = decoys.filter(d => d.life > 0);
     for (const h of hunters) {
       h.stun = Math.max(0, h.stun - dt); let tg = P, bd = Math.hypot(P.x - h.x, P.y - h.y);
       if (decoys.length) { tg = null; bd = 1e9; for (const d of decoys) { const dd = Math.hypot(d.x - h.x, d.y - h.y); if (dd < bd) { bd = dd; tg = d; } } }
-      const sp2 = (150 + time * 3.2) * (h.stun > 0 ? 0 : 1) * (bd < 170 ? 1.28 : 1), ax = tg.x - h.x, ay = tg.y - h.y, dl = Math.hypot(ax, ay) || 1;
-      h.vx = lerp(h.vx, ax / dl * Math.min(sp2, 330), Math.min(1, dt * 3)); h.vy = lerp(h.vy, ay / dl * Math.min(sp2, 330), Math.min(1, dt * 3)); h.x += h.vx * dt; h.y = clamp(h.y + h.vy * dt, TOP + 20, H - 30); h.face = h.vx >= 0 ? 1 : -1;
-      if (bd < 40) { if (tg === P) die('The orca caught you'); else { decoys.splice(decoys.indexOf(tg), 1); h.stun = .55; pop(tg.x, tg.y, '#bfe9ff', 10); } }
+      const sp2 = Math.min(210, 92 + time * 1.5) * (h.stun > 0 ? 0 : 1) * (bd < 150 ? 1.2 : 1), ax = tg.x - h.x, ay = tg.y - h.y, dl = Math.hypot(ax, ay) || 1;
+      h.vx = lerp(h.vx, ax / dl * sp2, Math.min(1, dt * 2.2)); h.vy = lerp(h.vy, ay / dl * sp2, Math.min(1, dt * 2.2)); h.x += h.vx * dt; h.y = clamp(h.y + h.vy * dt, TOP + 20, H - 30); h.face = h.vx >= 0 ? 1 : -1;
+      if (bd < 31) { if (tg === P) die('The orca caught you'); else { decoys.splice(decoys.indexOf(tg), 1); h.stun = .55; pop(tg.x, tg.y, '#bfe9ff', 10); } }
     }
   }
   things = things.filter(o => o.x > -80 && !o.dead);
@@ -133,7 +133,7 @@ function drawOrca(px, py, face, k, t, tilt, tint) {
   x.restore();
 }
 function drawFish(px, py, s, col, face, t, ph, gold) {
-  x.save(); x.translate(px, py); x.scale(face, 1); x.rotate(Math.sin(t * 8 + ph) * .1);
+  x.save(); x.translate(px, py); x.scale(-face, 1); x.rotate(Math.sin(t * 8 + ph) * .1);
   const rx = s * 1.3, ry = s * .66; x.fillStyle = col; x.globalAlpha = .9; x.beginPath(); x.moveTo(rx * .8, 0); x.lineTo(rx * 1.7, -ry * 1.1 + Math.sin(t * 12 + ph) * 2); x.lineTo(rx * 1.7, ry * 1.1 + Math.sin(t * 12 + ph) * 2); x.fill(); x.globalAlpha = 1;
   x.beginPath(); x.moveTo(-rx * .2, -ry * .9); x.quadraticCurveTo(rx * .1, -ry * 1.8, rx * .5, -ry * .8); x.fill();
   const g = x.createRadialGradient(-rx * .2, -ry * .5, 1, 0, 0, rx * 1.1); g.addColorStop(0, '#ffffff99'); g.addColorStop(.25, col); g.addColorStop(1, 'rgba(0,0,0,.45)'); x.fillStyle = col; x.beginPath(); x.ellipse(0, 0, rx, ry, 0, 0, TAU); x.fill(); x.fillStyle = g; x.fill();
@@ -143,7 +143,7 @@ function drawFish(px, py, s, col, face, t, ph, gold) {
   x.restore();
 }
 function drawSeal(o, t) { x.save(); x.translate(o.x, o.y + Math.sin(t * 3) * 2); x.fillStyle = lin(0, -12, 0, 14, [[0, '#c3ccd6'], [1, '#7f8a97']]); x.beginPath(); x.ellipse(0, 0, 27, 12, 0, 0, TAU); x.fill(); x.beginPath(); x.arc(-25, -4, 9, 0, TAU); x.fill(); x.beginPath(); x.moveTo(27, 0); x.lineTo(40, -8); x.lineTo(40, 8); x.fill(); x.fillStyle = '#1b2430'; x.beginPath(); x.arc(-29, -6, 2, 0, TAU); x.arc(-33, -2, 1.6, 0, TAU); x.fill(); x.strokeStyle = '#e8eef4'; x.lineWidth = 1; x.beginPath(); x.moveTo(-33, -1); x.lineTo(-42, -3); x.moveTo(-33, 1); x.lineTo(-42, 2); x.stroke(); x.restore(); }
-function drawNet(o, t) { const L = o.x - 12; for (const [a, b] of [[TOP - 10, o.gy - o.gap / 2], [o.gy + o.gap / 2, H]]) { x.fillStyle = 'rgba(255,107,107,.12)'; x.fillRect(L, a, 24, b - a); x.strokeStyle = 'rgba(255,120,120,.85)'; x.lineWidth = 1.6; for (let y = a; y <= b; y += 14) { x.beginPath(); x.moveTo(L, y); x.lineTo(L + 24, y + Math.sin(t * 2 + y) * 2); x.stroke(); } for (let xx = 0; xx <= 24; xx += 12) { x.beginPath(); x.moveTo(L + xx, a); x.lineTo(L + xx, b); x.stroke(); } x.fillStyle = '#ffb3b3'; for (let y = a; y <= b; y += 28) { x.beginPath(); x.arc(L + 12, y, 2.4, 0, TAU); x.fill(); } } }
+function drawNet(o, t) { const L = o.x - 12; x.fillStyle = 'rgba(120,255,170,.1)'; x.fillRect(L - 6, o.gy - o.gap / 2, 36, o.gap); x.fillStyle = 'rgba(140,255,180,.95)'; x.beginPath(); x.moveTo(L - 12, o.gy); x.lineTo(L - 26, o.gy - 9); x.lineTo(L - 26, o.gy + 9); x.fill(); if (o.x > W - 8) { const a = .5 + .5 * Math.sin(t * 10); x.fillStyle = 'rgba(255,200,90,' + a + ')'; x.font = 'bold 20px system-ui'; x.textAlign = 'right'; x.fillText('!', W - 12, o.gy + 7); } for (const [a, b] of [[TOP - 10, o.gy - o.gap / 2], [o.gy + o.gap / 2, H]]) { x.fillStyle = 'rgba(255,107,107,.12)'; x.fillRect(L, a, 24, b - a); x.strokeStyle = 'rgba(255,120,120,.85)'; x.lineWidth = 1.6; for (let y = a; y <= b; y += 14) { x.beginPath(); x.moveTo(L, y); x.lineTo(L + 24, y + Math.sin(t * 2 + y) * 2); x.stroke(); } for (let xx = 0; xx <= 24; xx += 12) { x.beginPath(); x.moveTo(L + xx, a); x.lineTo(L + xx, b); x.stroke(); } x.fillStyle = '#ffb3b3'; for (let y = a; y <= b; y += 28) { x.beginPath(); x.arc(L + 12, y, 2.4, 0, TAU); x.fill(); } } }
 function pill(px, py, w, h, fill) { x.fillStyle = fill; x.beginPath(); x.roundRect(px, py, w, h, h / 2); x.fill(); }
 function hud(t) {
   const total = Math.floor(score + dist / 10); pill(14, 12, 150, 34, 'rgba(6,20,34,.55)'); x.fillStyle = '#fff'; x.textAlign = 'left'; x.font = 'bold 19px system-ui'; x.fillText(total, 30, 36); x.font = '11px system-ui'; x.fillStyle = '#9fc4e6'; x.fillText(role === 'orca' ? 'ORCA' : 'FISH', 112, 34);
@@ -179,13 +179,14 @@ function frame(ts) {
     allies.forEach(a => { drawOrca(a.x, a.y, 1, .8, t, 0, '#10253b'); x.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 1; i < 6; i++) { x.beginPath(); x.arc(a.x - 50 - i * 16, a.y + Math.sin(i + t * 8) * 4, 3, 0, TAU); x.fill(); } });
     decoys.forEach(d => drawFish(d.x, d.y, 8, '#9be9ff', 1, t, d.a, false));
     hunters.forEach(h => drawOrca(h.x, h.y, h.face, 1, t, clamp(h.vy / 700, -.3, .3), h.stun > 0 ? '#2a3c52' : null));
-    if (role === 'orca') drawOrca(P.x, P.y, P.face, 1, t, clamp(P.vy / 900, -.4, .4));
+    if (role === 'orca') drawOrca(P.x, P.y, 1, .82, t, clamp(P.vy / 900, -.4, .4));
     else drawFish(P.x, P.y, P.s, '#ffb347', P.face, t, 0, false);
     if (state === 'play' && R() < .6) fx.push({ p: 1, x: P.x - P.face * (role === 'orca' ? 60 : P.s), y: P.y + (R() - .5) * 12, vx: -P.face * 40, vy: -20, t: 0, col: '#fff', b: 1 });
   }
   if (state !== 'wheel' && state !== 'picked') drawSurface(t); else drawSurface(t);
   for (const f of fx || []) { if (f.p) { x.fillStyle = f.b ? 'rgba(255,255,255,' + (.4 - f.t * .6) + ')' : f.col; x.globalAlpha = Math.max(0, 1 - f.t / .6); x.beginPath(); x.arc(f.x, f.y, f.b ? 2.4 : 3, 0, TAU); x.fill(); x.globalAlpha = 1; } else { x.fillStyle = 'rgba(255,238,150,' + (1 - f.t / .9) + ')'; x.font = 'bold 17px system-ui'; x.textAlign = 'center'; x.fillText(f.txt, f.x, f.y - 18 - f.t * 40); } }
   x.drawImage(VIG, 0, 0);
+  if (state === 'play' && role === 'fish') { let dn = 1e9; hunters.forEach(h => { dn = Math.min(dn, Math.hypot(h.x - P.x, h.y - P.y)); if (h.x < 24) { x.fillStyle = 'rgba(255,90,90,.9)'; x.beginPath(); x.moveTo(6, h.y); x.lineTo(24, h.y - 10); x.lineTo(24, h.y + 10); x.fill(); } }); if (dn < 240) { const gd = x.createRadialGradient(W / 2, H / 2, H * .3, W / 2, H / 2, H); gd.addColorStop(0, 'rgba(255,40,40,0)'); gd.addColorStop(1, 'rgba(255,40,40,' + (1 - dn / 240) * .4 + ')'); x.fillStyle = gd; x.fillRect(0, 0, W, H); } }
   if (state === 'play') hud(t);
   if (flash > 0) { x.fillStyle = 'rgba(255,80,80,' + flash * .35 + ')'; x.fillRect(0, 0, W, H); flash = Math.max(0, flash - dt * 2.5); }
   x.restore();

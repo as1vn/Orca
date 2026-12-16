@@ -944,7 +944,7 @@ ipcMain.on('orca:glance', (e, url) => { if ([...views.values()].some(v => v.webC
 
 // ---------- custom window chrome: drag strip + hover-reveal controls ----------
 let stripV = null, clusterV = null, dragging = null, clHideT = null;
-const CL_W = 148, CL_H = 46, STRIP_H = 6;
+const CL_W = 330, CL_H = 46, STRIP_H = 6;
 const clusterWanted = () => !settings.hideControls || ctrlShown;
 const stripWanted = () => settings.hideControls || settings.autoHideSidebar;
 function chromeRects() {
@@ -1305,12 +1305,16 @@ function diveBlocked(url) {
 }
 function divePage(url) {
   let host = url; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
-  const mins = dive ? Math.max(1, Math.ceil((dive.until - Date.now()) / 60000)) : 0;
+  const left = dive ? Math.max(0, dive.until - Date.now()) : 0, mins = Math.max(1, Math.ceil(left / 60000)), pct = dive ? Math.round(100 * (1 - left / (dive.total * 60000))) : 100;
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   return `<!doctype html><meta charset=utf-8><title>Stay in the dive</title><style>
-body{margin:0;height:100vh;display:grid;place-items:center;font-family:"Segoe UI",system-ui,sans-serif;color:#f5f5f7;background:radial-gradient(800px 500px at 50% 30%,rgba(60,140,255,.35),transparent 70%),#050a14;text-align:center}
-.b{max-width:440px;padding:24px}.e{font-size:54px}h1{font-weight:650;font-size:26px;margin:14px 0 8px}p{opacity:.7;line-height:1.55}b{opacity:1}</style>
-<div class=b><div class=e>🐋</div><h1>You’re in a dive</h1><p><b>${esc(host)}</b> is blocked for about ${mins} more minute${mins > 1 ? 's' : ''}. Stay under — you’ve got this.</p><p style="opacity:.45;font-size:13px">End the dive from the sidebar if you really need to.</p></div>`;
+:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:#f5f5f7;background:radial-gradient(900px 560px at 50% 20%,rgba(70,140,255,.38),transparent 70%),radial-gradient(700px 500px at 80% 90%,rgba(120,80,255,.22),transparent 70%),#050a14;text-align:center}
+.c{width:min(440px,88vw);padding:34px 30px 28px;border-radius:28px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),0 30px 80px rgba(0,0,0,.5);animation:in .6s cubic-bezier(.2,.9,.25,1) both}
+@keyframes in{from{opacity:0;transform:translateY(14px) scale(.98)}}.e{font-size:52px;animation:bob 4s ease-in-out infinite}@keyframes bob{50%{transform:translateY(-6px)}}
+h1{font-weight:650;font-size:25px;letter-spacing:-.4px;margin:12px 0 8px}p{opacity:.72;line-height:1.55;margin:0 0 6px}
+.bar{height:6px;border-radius:99px;background:rgba(255,255,255,.12);margin:20px 0 6px;overflow:hidden}.bar i{display:block;height:100%;width:${pct}%;border-radius:99px;background:linear-gradient(90deg,#5aa0ff,#9b7bff)}
+.s{font-size:12.5px;opacity:.5}</style>
+<div class=c><div class=e>🐋</div><h1>You’re in a dive</h1><p><b>${esc(host)}</b> is blocked for about ${mins} more minute${mins > 1 ? 's' : ''}.</p><div class=bar><i></i></div><p class=s>Need to stop? Press Ctrl+K and type “end dive”.</p></div>`;
 }
 function startDive(min = 25) {
   clearTimeout(diveT);
@@ -2004,55 +2008,25 @@ cmdActions = () => [{ name: 'podedit', label: 'Edit this pod…', hint: '' }, { 
 app.on('browser-window-created', (e, w) => w.once('ready-to-show', () => { global.__readyMs = global.__readyMs || Math.round(process.uptime() * 1000); }));
 if (process.argv.includes('--smoke')) app.whenReady().then(() => setTimeout(() => require('./test/smoke.js')({ app, win: () => win, S, settings: () => settings, newTab, openCmd, closeCmd, runAction, activeWC, cmdV: () => cmdV, cmdOpen: () => cmdOpen, openSettings, TOUR_URL, OFFLINE_URL, findTab, closeTab, toast }), 3500));
 
-// ---------- Orcword master password: a second lock on top of Windows encryption ----------
-// With a master password set, every saved password is first encrypted with a key made from that password (scrypt + AES-256-GCM),
-// then by Windows as before. The key lives only in memory and is dropped after 10 idle minutes or on quit.
-const _cr = require('crypto'), PW_LOCK_FILE = path.join(DATA_DIR, 'orcword-lock.json');
-let pwKey = null, pwLockInfo, pwIdleT = 0, pwFails = 0;
-const pwInfo = () => { if (pwLockInfo === undefined) { try { pwLockInfo = JSON.parse(fs.readFileSync(PW_LOCK_FILE, 'utf8')); } catch { pwLockInfo = null; } } return pwLockInfo; };
-const pwConfigured = () => !!pwInfo();
-function pwLocked() { return pwConfigured() && !pwKey; }
-const pwKdf = (pw, salt) => _cr.scryptSync(String(pw), salt, 64, { N: 1 << 15, r: 8, p: 1, maxmem: 128 * 1024 * 1024 });
-function pwTouch() { clearTimeout(pwIdleT); if (pwKey) pwIdleT = setTimeout(pwLockNow, 10 * 60 * 1000); }
-function pwLockNow() { pwKey = null; clearTimeout(pwIdleT); }
-function pwWrap(t) {
-  if (!pwConfigured()) return t;
-  if (!pwKey) throw new Error('Orcword is locked');
-  const iv = _cr.randomBytes(12), c = _cr.createCipheriv('aes-256-gcm', pwKey, iv), ct = Buffer.concat([c.update(String(t), 'utf8'), c.final()]);
-  pwTouch(); return 'm1:' + Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64');
-}
-function pwUnwrap(s) {
-  if (!pwConfigured() || !String(s).startsWith('m1:')) return s;
-  if (!pwKey) return '';
-  try { const b = Buffer.from(s.slice(3), 'base64'), d = _cr.createDecipheriv('aes-256-gcm', pwKey, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); pwTouch(); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); } catch { return ''; }
-}
-function pwUnlock(pw) {
-  const info = pwInfo(); if (!info) return true;
-  const k = pwKdf(pw, Buffer.from(info.salt, 'base64')), ok = _cr.timingSafeEqual(k.subarray(32), Buffer.from(info.v, 'base64'));
-  if (ok) { pwKey = k.subarray(0, 32); pwFails = 0; pwTouch(); } else pwFails++;
-  return ok;
-}
+// ---------- Orcword master password: a second lock on top of Windows encryption (see lib/orcword-lock.js) ----------
+const pwl = require('./lib/orcword-lock.js')({ file: path.join(DATA_DIR, 'orcword-lock.json') });
+const { configured: pwConfigured, locked: pwLocked, wrap: pwWrap, unwrap: pwUnwrap, unlock: pwUnlock, lockNow: pwLockNow } = pwl;
 const pwSaveNow = () => fs.writeFileSync(PW_FILE, JSON.stringify(pwList || []));
 function pwSetMaster(pw) {
   pw = String(pw || ''); if (pw.length < 8) return 'short';
   if (pwLocked()) return false;
   const list = pwLoad(), plains = list.map(x => pwDec(x.pw));
   if (list.some((x, i) => x.pw && !plains[i])) return false; // something would not decrypt: change nothing
-  const salt = _cr.randomBytes(16), k = pwKdf(pw, salt);
-  pwLockInfo = { salt: salt.toString('base64'), v: k.subarray(32).toString('base64') }; pwKey = k.subarray(0, 32);
-  fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(PW_LOCK_FILE, JSON.stringify(pwLockInfo));
-  list.forEach((x, i) => { x.pw = pwEnc(plains[i]); }); pwSaveNow(); pwTouch(); return true;
+  pwl.enable(pw); list.forEach((x, i) => { x.pw = pwEnc(plains[i]); }); pwSaveNow(); return true;
 }
 function pwRemoveMaster() {
   if (!pwConfigured() || pwLocked()) return false;
   const list = pwLoad(), plains = list.map(x => pwDec(x.pw));
   if (list.some((x, i) => x.pw && !plains[i])) return false;
-  pwLockInfo = null; pwLockNow();
-  list.forEach((x, i) => { x.pw = pwEnc(plains[i]); }); pwSaveNow();
-  try { fs.unlinkSync(PW_LOCK_FILE); } catch {} return true;
+  pwl.disable(); list.forEach((x, i) => { x.pw = pwEnc(plains[i]); }); pwSaveNow(); pwl.removeFile(); return true;
 }
 ipcMain.handle('pw:status', e => (fromPw(e) ? { configured: pwConfigured(), unlocked: !pwLocked() } : null));
-ipcMain.handle('pw:unlock', async (e, pw) => { if (!fromPw(e)) return false; if (pwFails >= 3) await new Promise(r => setTimeout(r, 2000)); return pwUnlock(pw); });
+ipcMain.handle('pw:unlock', async (e, pw) => { if (!fromPw(e)) return false; if (pwl.fails() >= 3) await new Promise(r => setTimeout(r, 2000)); return pwUnlock(pw); });
 ipcMain.handle('pw:lock', e => { if (fromPw(e)) pwLockNow(); });
 ipcMain.handle('pw:setMaster', (e, pw) => (fromPw(e) ? pwSetMaster(pw) : false));
 ipcMain.handle('pw:removeMaster', e => (fromPw(e) ? pwRemoveMaster() : false));
@@ -2061,10 +2035,7 @@ Object.assign(DEFAULTS, { spotlight: true });
 
 // ---------- crash page, browser import, sounds ----------
 var crashLog = new WeakMap();
-function crashPage(url) {
-  const safe = /^https?:\/\//.test(url) ? String(url).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) : '';
-  return '<!doctype html><meta charset=utf-8><title>This page crashed</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#111217;color:#f3f4f7;font:15px system-ui,sans-serif;text-align:center"><div><div style="font-size:44px">🐋</div><h2 style="font-weight:600;margin:8px 0">This page crashed a few times in a row</h2><p style="color:#a2a6b3;margin:0 0 20px">Orca stopped retrying so it wouldn\u2019t loop.</p>' + (safe ? '<a href="' + safe + '" style="background:#fff;color:#111;border-radius:99px;padding:10px 22px;text-decoration:none;font-weight:600">Try again</a>' : '') + '</div>';
-}
+const crashPage = require('./lib/crashpage.js'), parseCsv = require('./lib/csv.js');
 function importBookmarks(from) {
   const base = process.env.LOCALAPPDATA || '', rel = { chrome: ['Google', 'Chrome'], edge: ['Microsoft', 'Edge'], brave: ['BraveSoftware', 'Brave-Browser'] }[from];
   if (!rel) return 0;
@@ -2074,15 +2045,6 @@ function importBookmarks(from) {
   const have = new Set((S.bookmarks || []).map(b => b.url)); let n = 0;
   for (const b of found.slice(0, 2000)) if (!have.has(b.url)) { have.add(b.url); S.bookmarks.push({ url: b.url, title: b.title, favicon: '', at: Date.now() - n }); n++; }
   push(); toast('Imported ' + n + ' bookmark' + (n === 1 ? '' : 's') + ' from ' + from[0].toUpperCase() + from.slice(1)); return n;
-}
-function parseCsv(text) {
-  const rows = []; let row = [], cell = '', q = false;
-  for (let i = 0; i < text.length; i++) { const c = text[i];
-    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
-    else if (c === '"') q = true; else if (c === ',') { row.push(cell); cell = ''; }
-    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some(x => x)) rows.push(row); row = []; }
-    else cell += c; }
-  row.push(cell); if (row.some(x => x)) rows.push(row); return rows;
 }
 function pwImportRows(rows) {
   if (!rows.length) return 0; const h = rows[0].map(x => x.trim().toLowerCase()), iu = h.findIndex(x => x === 'url' || x === 'login_uri' || x === 'origin'), iN = h.findIndex(x => x === 'username' || x === 'login_username' || x === 'user'), iP = h.findIndex(x => x === 'password' || x === 'login_password');
@@ -2117,3 +2079,43 @@ cmdActions = () => {
 ensurePeek = () => null;
 showPeek = () => {};
 hidePeek = () => { peekOpen = false; };
+
+// pod name next to the window buttons (shown when you have more than one pod)
+const _doPushPod = doPush;
+doPush = function () { _doPushPod.apply(this, arguments); try { if (alive(clusterV)) { const sp = S.spaces.find(s => s.id === S.activeSpace); sendOv(clusterV, 'pod', sp ? { multi: S.spaces.length > 1, name: sp.name, color: sp.color || '#8aa', n: S.tabs.filter(t => t.spaceId === sp.id).length } : null); } } catch {} };
+
+// ---------- HUD: toasts and loading bar drawn above the page (shell.html is hidden behind it) ----------
+let toastV = null, barV = null, toastT = null, barT = null, barOn = false;
+toast = msg => {
+  if (!win || win.isDestroyed()) return;
+  if (!alive(toastV)) toastV = makeOverlay('hud.html');
+  const [W, H] = win.getContentSize(), w = Math.min(440, W);
+  win.contentView.addChildView(toastV);
+  toastV.setBounds({ x: Math.round((W - w) / 2), y: H - 76, width: w, height: 64 });
+  toastV.setVisible(true);
+  sendOv(toastV, 'toast', String(msg));
+  clearTimeout(toastT);
+  toastT = setTimeout(() => { sendOv(toastV, 'hide'); toastT = setTimeout(() => { if (alive(toastV)) toastV.setVisible(false); }, 350); }, 2000);
+};
+function loadBar() {
+  if (!win || win.isDestroyed()) return;
+  const wc = activeWC(), on = !!wc && !wc.isDestroyed() && !fsTab && wc.isLoadingMainFrame();
+  if (on === barOn) return;
+  barOn = on;
+  if (!alive(barV)) barV = makeOverlay('hud.html');
+  clearTimeout(barT);
+  if (on) {
+    win.contentView.addChildView(barV);
+    barV.setBounds({ x: 0, y: 0, width: win.getContentSize()[0], height: 3 });
+    barV.setVisible(true);
+  } else barT = setTimeout(() => { if (alive(barV)) barV.setVisible(false); }, 450);
+  sendOv(barV, 'load', on);
+}
+const _doPushHud = doPush;
+doPush = function () { _doPushHud.apply(this, arguments); loadBar(); };
+
+// say where you landed when switching pods or cycling tabs
+const _switchSpaceHud = switchSpace;
+switchSpace = id => { const moved = id !== S.activeSpace; _switchSpaceHud(id); const p = S.spaces.find(s => s.id === id); if (moved && p) toast(p.name); };
+const _cycleHud = cycle;
+cycle = dir => { _cycleHud(dir); const t = findTab(S.activeTab); if (t && spaceTabs().length > 1) toast(String(t.title || t.url).slice(0, 60)); };

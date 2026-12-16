@@ -18,7 +18,9 @@ const calc = q => {
   const expr = () => { let v = term(); while (t[p] === '+' || t[p] === '-') { const o = t[p++], r = term(); v = o === '+' ? v + r : v - r; } return v; };
   try { const v = expr(); return p === t.length && Number.isFinite(v) ? String(Math.round(v * 1e10) / 1e10) : null; } catch { return null; }
 };
-let rowEls = [], cat = 'all', hist = -1;
+let rowEls = [], cat = 'all', hist = -1, chip = '', more = new Set(), cols = 1, ghost = '';
+const lim = (sec, n) => more.has(sec) ? 40 : n;
+const CATS = { tabs: ['Tabs', 1], pods: ['Pods', 2], actions: ['Actions', 3], clip: ['Clipboard', 4] };
 const U = { m: ['l', 1], meter: ['l', 1], km: ['l', 1000], kilometer: ['l', 1000], cm: ['l', .01], mm: ['l', .001], mi: ['l', 1609.344], mile: ['l', 1609.344], ft: ['l', .3048], foot: ['l', .3048], feet: ['l', .3048], in: ['l', .0254], inch: ['l', .0254], yd: ['l', .9144], yard: ['l', .9144], kg: ['w', 1], g: ['w', .001], lb: ['w', .45359237], pound: ['w', .45359237], oz: ['w', .028349523], ounce: ['w', .028349523], l: ['v', 1], liter: ['v', 1], litre: ['v', 1], ml: ['v', .001], gal: ['v', 3.785411784], gallon: ['v', 3.785411784], mph: ['s', .44704], kmh: ['s', .277778], 'km/h': ['s', .277778], 'm/s': ['s', 1], c: ['t'], f: ['t'], k: ['t'] };
 const unitKey = u => { u = u.toLowerCase().replace('°', ''); return U[u] ? u : U[u.replace(/s$/, '')] ? u.replace(/s$/, '') : null; };
 function convert(q) {
@@ -80,15 +82,15 @@ function build(raw) {
   }
   if (cat === 'pods' && !s) add('Pods', { t: 'fill', fill: 'pod ', label: 'Edit this pod…', sub: 'Rename, colour, icon, delete', ic: 'bolt' });
   const r = cat === 'all' ? calc(q) : null; if (r !== null) add('Answer', { t: 'action', name: 'copy:' + r, label: r, sub: q + ' · Enter copies the answer', ic: 'bolt' });
-  if (q && cat === 'all') add('Top hit', looksUrl(q) ? { t: 'url', text: q, label: q, sub: 'Open address', ic: 'go' } : { t: 'url', text: q, label: q, sub: 'Search ' + data.engine, ic: 'search' });
+  if (q && cat === 'all') add(looksUrl(q) ? 'Top hit' : 'Suggestions', looksUrl(q) ? { t: 'url', text: q, label: q, sub: 'Open address', ic: 'go' } : { t: 'url', text: q, label: 'Search ' + data.engine + ' for “' + q + '”', sub: '', ic: 'search' });
   let m = q.match(/^(?:new pod|pod(?!\s+(?:colou?r|icon|delete|remove|separate|logins|rename|name)\b))\s+(.{1,24})$/i); if (m) add('Pods', { t: 'action', name: 'newpod:' + m[1], pre: 'Create pod', param: m[1], label: 'Create pod ' + m[1], sub: 'Gets its own logins and cookies', ic: 'bolt' });
   m = q.match(/^rename(?: this)?(?: pod)?(?: to)?\s+(.{1,24})$/i); if (m) add('Pods', { t: 'action', name: 'renamepod:' + m[1], pre: 'Rename pod to', param: m[1], label: 'Rename pod to ' + m[1], sub: 'Pod', ic: 'bolt' });
-  (want('pods') ? data.pods || [] : []).filter(hit).slice(0, cat === 'all' ? 6 : 40).forEach(p => add('Pods', { t: 'action', name: 'space:' + p.id, label: p.name, sub: p.n + (p.n === 1 ? ' tab' : ' tabs'), tag: p.id === data.activeSpace ? 'Current' : 'Switch', ic: 'go' }));
-  (want('tabs') ? data.tabs : []).filter(hit).slice(0, cat === 'all' ? 8 : 60).forEach(t => add('Tabs', { t: 'tab', id: t.id, label: t.title || t.url, sub: t.url, tag: t.kind === 'fav' ? 'Favourite' : t.kind === 'pinned' ? 'Pinned · ' + t.space : t.space, fav: t.favicon, ic: 'go' }));
-  (cat === 'all' ? data.bookmarks || [] : []).filter(b => s && hit(b)).slice(0, 4).forEach(b => add('Bookmarks', { t: 'url', text: b.url, label: b.title || b.url, sub: b.url, ic: 'star' }));
+  (want('pods') ? data.pods || [] : []).filter(hit).slice(0, cat === 'all' ? lim('Pods', 3) : 40).forEach(p => add('Pods', { t: 'action', name: 'space:' + p.id, label: p.name, sub: p.n + (p.n === 1 ? ' tab' : ' tabs'), tag: p.id === data.activeSpace ? 'Current' : 'Switch', ic: 'go' }));
+  (want('tabs') ? data.tabs : []).filter(hit).filter(t => cat !== 'tabs' || !chip || (chip === 'Favourites' ? t.kind === 'fav' : chip === 'Pinned' ? t.kind === 'pinned' : t.space === chip)).slice(0, cat === 'all' ? lim('Tabs', 3) : 60).forEach(t => add('Tabs', { t: 'tab', id: t.id, label: t.title || t.url, sub: t.url, tag: t.kind === 'fav' ? 'Favourite' : t.kind === 'pinned' ? 'Pinned · ' + t.space : t.space, fav: t.favicon, ic: 'go' }));
+  (cat === 'all' ? data.bookmarks || [] : []).filter(b => s && hit(b)).slice(0, lim('Bookmarks', 3)).forEach(b => add('Bookmarks', { t: 'url', text: b.url, label: b.title || b.url, sub: b.url, ic: 'star' }));
   if (cat === 'all' && echoFor === q) echo.forEach(e => add('Inside your tabs', { t: 'echo', id: e.id, q, label: e.title || e.url, sub: e.snippet, tag: e.n + (e.n === 1 ? ' match' : ' matches'), fav: e.favicon, ic: 'search' }));
-  if (s && cat === 'all') data.history.filter(h => hit(h) && !data.tabs.some(t => t.url === h.url)).slice(0, 4).forEach(h => add('History', { t: 'url', text: h.url, label: h.title || h.url, sub: h.url, ic: 'clock' }));
-  (want('actions') ? data.actions : []).filter(a => !s || a.label.toLowerCase().includes(s)).slice(0, cat === 'all' ? 5 : 60).forEach(a => add('Actions', { t: 'action', name: a.name, label: a.label, sub: 'Action', tag: a.hint, ic: 'bolt' }));
+  if (s && cat === 'all') data.history.filter(h => hit(h) && !data.tabs.some(t => t.url === h.url)).slice(0, lim('History', 3)).forEach(h => add('History', { t: 'url', text: h.url, label: h.title || h.url, sub: h.url, ic: 'clock' }));
+  (want('actions') ? data.actions : []).filter(a => !s || a.label.toLowerCase().includes(s)).filter(a => cat !== 'actions' || !chip || (chip === 'Shortcuts') === !!a.hint).slice(0, cat === 'all' ? lim('Actions', 3) : 60).forEach(a => add('Actions', { t: 'action', name: a.name, label: a.label, sub: 'Action', tag: a.hint, ic: 'bolt' }));
   if (cat === 'clip') (data.clips || []).filter(c => !s || c.toLowerCase().includes(s)).forEach(c => add('Clipboard', { t: 'action', name: 'copy:' + c.slice(0, 200), label: c.replace(/\s+/g, ' ').slice(0, 80), sub: 'Copy again', ic: 'bolt' }));
   if (want('actions') && s && 'clear search history'.startsWith(s.slice(0, 20)) && s.length > 1) add('Actions', { t: 'local', label: 'Clear search history', sub: 'Delete your recent Spotlight searches', ic: 'bolt' });
   const pf = q.match(/^(?:unfav\w*|unpin|favou?rites?|pinned)\s*(.*)$/i);
@@ -96,15 +98,65 @@ function build(raw) {
   if (cat === 'clip' && !(data.clips || []).length) add('Clipboard', { t: 'info', label: 'Clipboard history is off or empty', sub: 'Turn it on in Settings → Extras', ic: 'bolt' });
   if (!out.length && (q || cat !== 'all')) add('', { t: 'info', label: q ? 'No results for “' + q + '”' : 'Nothing here yet', sub: '', ic: 'search' });
   out.forEach(o => { if (o.pre) o.sec = 'Top hit'; }); out.sort((x, y) => (y.pre ? 1 : 0) - (x.pre ? 1 : 0));
+  ghost = '';
+  if (cat === 'all' && s && !looksUrl(q) && !out.some(o => o.pre || o.sec === 'Answer' || o.sec === 'Top hit')) {
+    const bare = o => (o.label || '').toLowerCase(), host = o => String(o.text || (o.t === 'tab' ? o.sub : '')).toLowerCase().replace(/^https?:\/\/(www\.)?/, '');
+    const safe = o => o.sec !== 'Suggestions' && o.t !== 'info' && !/^(clear|delete|remove)/i.test(o.label || '');
+    const i = out.findIndex(o => safe(o) && (bare(o).startsWith(s) || host(o).startsWith(s)));
+    const top = i >= 0 ? out.splice(i, 1)[0] : out.splice(out.findIndex(o => o.sec === 'Suggestions'), 1)[0];
+    if (i >= 0) ghost = (bare(top).startsWith(s) ? top.label : host(top)).slice(q.length);
+    out.unshift({ ...top, sec: 'Top hit' });
+  }
   return out;
 }
+function panel() {
+  const c = CATS[cat], head = $('head'), bar = $('chips');
+  head.hidden = !c; bar.hidden = true; bar.replaceChildren();
+  if (!c) return;
+  head.innerHTML = document.querySelector('#cats button[data-c="' + cat + '"]').innerHTML + '<b>' + c[0] + '</b><kbd>Ctrl ' + c[1] + '</kbd>';
+  const names = cat === 'tabs' ? ['Favourites', 'Pinned', ...(data.pods || []).map(p => p.name)] : cat === 'actions' ? ['Shortcuts', 'Tools'] : [];
+  bar.hidden = !names.length;
+  names.forEach(n => { const b = document.createElement('button'); b.textContent = n; b.className = n === chip ? 'on' : ''; b.onclick = () => { chip = chip === n ? '' : n; sel = 0; render(); $('q').focus(); }; bar.append(b); });
+}
+function drawGhost() {
+  const v = $('q').value, on = ghost && v && v === v.trim() && $('q').scrollWidth <= $('q').clientWidth;
+  $('ghost').firstChild.textContent = on ? v : ''; $('ghost').lastChild.textContent = on ? ghost : '';
+}
+const still = () => document.body.classList.contains('fx-off') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SPRING = 'cubic-bezier(.22,1.15,.36,1)';
+const glide = document.createElement('div'); glide.id = 'glide';
+let last_ = null, lastCat = 'all';
+// one highlight that slides between rows instead of blinking from one to the next
+function slide(animate) {
+  const r = rowEls[sel]; glide.hidden = !r; if (!r) { last_ = null; return; }
+  const to = { transform: `translate(${r.offsetLeft}px,${r.offsetTop}px)`, width: r.offsetWidth + 'px', height: r.offsetHeight + 'px' };
+  Object.assign(glide.style, to);
+  if (animate && last_ && !still()) glide.animate([last_, to], { duration: 230, easing: SPRING });
+  last_ = to;
+}
 function render() {
+  const from = $('bar').offsetHeight;
+  draw();
+  if (rowEls.length) $('list').prepend(glide);
+  slide(true);
+  if (still()) return;
+  const to = $('bar').offsetHeight;
+  // the pill grows and shrinks into the panel instead of jumping
+  if (from && to && Math.abs(to - from) > 2) $('bar').animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: 300, easing: SPRING });
+  if (cat !== lastCat) $('list').animate([{ opacity: 0, transform: 'translateY(8px) scale(.985)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: SPRING });
+  lastCat = cat;
+}
+function draw() {
   const wasEmpty = !rowEls.length; items = build($('q').value); rowEls = [];
   sel = Math.min(sel, Math.max(0, items.length - 1));
   let last = '';
+  const grid = cat === 'tabs' || cat === 'pods' || cat === 'actions';
+  cols = grid && items.every(i => i.t !== 'info') ? 5 : 1; $('list').classList.toggle('grid', cols > 1);
   $('list').replaceChildren(...items.flatMap((it, i) => {
     const rows = [];
-    if (it.sec !== last) { last = it.sec; const h = document.createElement('div'); h.className = 'sec'; h.textContent = it.sec; rows.push(h); }
+    if (it.sec !== last) { last = it.sec; const h = document.createElement('div'); h.className = 'sec'; h.textContent = it.sec;
+      if (cat === 'all' && ['Tabs', 'Pods', 'Actions', 'Bookmarks', 'History'].includes(it.sec)) { const m = document.createElement('a'), k = it.sec; m.textContent = more.has(k) ? 'Show Less' : 'Show More'; m.onclick = () => { more.has(k) ? more.delete(k) : more.add(k); render(); $('q').focus(); }; h.append(m); }
+      if (it.sec !== 'Top hit' && !CATS[cat]) rows.push(h); }
     const d = document.createElement('div'); d.className = 'it' + (i === sel ? ' sel' : '') + (it.sec === 'Top hit' ? ' big' : '') + (wasEmpty ? ' enter' : ''); d.style.setProperty('--i', Math.min(i, 9));
     const ic = document.createElement('span'); ic.className = 'ic';
     if (it.dot) { ic.style.background = it.dot; ic.style.borderRadius = '50%'; } else if (it.fav) { const im = document.createElement('img'); im.src = it.fav; im.onerror = () => { ic.innerHTML = SVG.go; }; ic.append(im); } else ic.innerHTML = SVG[it.ic];
@@ -119,9 +171,10 @@ function render() {
     rowEls[i] = d; rows.push(d); return rows;
   }));
   $('hint').hidden = !items.length; $('bar').classList.toggle('open', items.length > 0);
+  document.body.classList.toggle('open', items.length > 0); panel(); drawGhost();
   document.querySelectorAll('#cats button').forEach(b => b.classList.toggle('on', b.dataset.c === cat));
 }
-function mark() { rowEls.forEach((c, i) => c.classList.toggle('sel', i === sel)); const c = rowEls[sel]; if (c) c.scrollIntoView({ block: 'nearest' }); }
+function mark() { rowEls.forEach((c, i) => c.classList.toggle('sel', i === sel)); slide(true); const c = rowEls[sel]; if (c) c.scrollIntoView({ block: 'nearest' }); }
 function choose(i) {
   const it = items[i]; if (!it) return;
   if (it.t === 'url') orca.send('submit', { type: 'url', text: it.text, mode: data.mode });
@@ -130,15 +183,19 @@ function choose(i) {
   else orca.send('submit', { type: 'action', name: it.name });
 }
 $('q').oninput = () => {
-  sel = 0; render(); clearTimeout(echoT);
+  sel = 0; more.clear(); render(); clearTimeout(echoT);
   const v = $('q').value.trim();
   if (v.length >= 3 && !looksUrl(v)) echoT = setTimeout(() => orca.send('echo', v), 280); else { echo = []; echoFor = ''; }
 };
 $('q').onkeydown = e => {
   const n = Math.max(1, items.length);
-  if (e.key === 'ArrowDown') { e.preventDefault(); sel = (sel + 1) % n; mark(); }
-  else if (e.key === 'ArrowUp') { e.preventDefault(); sel = (sel - 1 + n) % n; mark(); }
-  else if (e.altKey && /^[0-4]$/.test(e.key)) { e.preventDefault(); setCat(['all', 'tabs', 'pods', 'actions', 'clip'][+e.key]); }
+  const step = d => { e.preventDefault(); sel = (sel + d + n * cols) % n; mark(); };
+  if (e.key === 'ArrowDown') step(cols);
+  else if (e.key === 'ArrowUp') step(-cols);
+  else if (cols > 1 && e.key === 'ArrowRight' && e.target.selectionStart === e.target.value.length) step(1);
+  else if (cols > 1 && e.key === 'ArrowLeft' && e.target.selectionStart === e.target.value.length && !e.target.value) step(-1);
+  else if (ghost && (e.key === 'Tab' || (e.key === 'ArrowRight' && e.target.selectionStart === e.target.value.length))) { e.preventDefault(); e.target.value += ghost; e.target.oninput(); }
+  else if ((e.altKey || e.ctrlKey) && /^[0-4]$/.test(e.key)) { e.preventDefault(); setCat(['all', 'tabs', 'pods', 'actions', 'clip'][+e.key]); }
   else if (e.key === 'Enter') choose(sel);
   else if (e.ctrlKey && e.key.toLowerCase() === 'w' && items[sel] && items[sel].t === 'tab') { e.preventDefault(); orca.send('submit', { type: 'action', name: 'closetabid:' + items[sel].id }); }
 };
@@ -156,7 +213,7 @@ orca.on('snap', s => {
 
 orca.on('echo', r => { echo = r.results || []; echoFor = r.q; render(); });
 orca.on('esc', () => { if ($('q').value) { $('q').value = ''; sel = 0; render(); } else closeAnim(); });
-function setCat(c) { cat = c; sel = 0; render(); $('q').focus(); }
+function setCat(c) { cat = c; chip = ''; $('q').placeholder = CATS[c] ? 'Search ' + CATS[c][0] : 'Spotlight Search'; sel = 0; render(); $('q').focus(); }
 document.querySelectorAll('#cats button').forEach(b => { b.onclick = () => setCat(cat === b.dataset.c ? 'all' : b.dataset.c); });
 const _choose = choose;
 const FILL = { newspace: 'new pod ', podedit: 'pod ', poddeletepick: 'delete pod ' };
@@ -170,5 +227,8 @@ $('q').addEventListener('keydown', e => {
   $('q').value = hist >= 0 ? r[hist] : ''; render();
 }, true);
 let AC; const sfx = (f1, f2, d = .07, v = .035) => { if (!data.sounds) return; try { AC = AC || new AudioContext(); const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d + .03); o.connect(g).connect(AC.destination); o.start(); o.stop(t + d + .05); } catch {} };
-orca.on('open', () => { document.body.classList.remove('out'); cat = 'all'; hist = -1; render(); const cur = (data.pods || []).find(p => p.id === data.activeSpace); $('podchip').textContent = cur && data.pods.length > 1 ? cur.name : ''; sfx(520, 780); });
+// the circles split out of the pill only once the mouse really moves
+let mx = null;
+addEventListener('mousemove', e => { if (!mx) mx = [e.screenX, e.screenY]; else if (Math.hypot(e.screenX - mx[0], e.screenY - mx[1]) > 6) document.body.classList.add('peek'); });
+orca.on('open', () => { mx = null; chip = ''; more.clear(); $('q').placeholder = 'Spotlight Search'; document.body.classList.remove('out', 'peek'); cat = 'all'; hist = -1; render(); const cur = (data.pods || []).find(p => p.id === data.activeSpace); $('podchip').textContent = cur && data.pods.length > 1 ? cur.name : ''; sfx(520, 780); });
 function closeAnim() { sfx(560, 380, .06); document.body.classList.add('out'); setTimeout(() => orca.send('close'), 110); }

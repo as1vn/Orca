@@ -49,3 +49,53 @@ kbd{border:1px solid var(--line);border-radius:5px;padding:0 6px;font:500 10.5px
 @keyframes fadeOut{to{opacity:0}}
 #hint[hidden]{display:none}
 #podchip{flex:none;font-size:11.5px;font-weight:500;color:var(--fg3);padding:3px 10px;border-radius:99px;background:var(--line);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#podchip:empty{display:none}
+
+/* Tahoe-style layout: long pill, circles split out on mouse move, typing morphs it into one panel */
+#wrap{display:block;width:min(680px,94vw);top:26%}
+#bar{width:100%;transition:width .32s cubic-bezier(.3,1.25,.4,1)}
+#cats{position:absolute;top:0;right:0;gap:10px;pointer-events:none}
+#cats button{opacity:0;transform:translateX(calc((var(--n) - 4) * 66px)) scale(.6);transition:transform .34s cubic-bezier(.3,1.35,.4,1),opacity .18s,color .15s}
+#cats button:nth-child(1){--n:1}#cats button:nth-child(2){--n:2}#cats button:nth-child(3){--n:3}#cats button:nth-child(4){--n:4}
+body.peek:not(.open) #bar{width:calc(100% - 264px)}
+body.peek:not(.open) #cats{pointer-events:auto}
+body.peek:not(.open) #cats button{opacity:1;transform:none}
+body.peek:not(.open) #cats button:hover{transform:scale(1.07)}
+#q{min-width:0;padding:0;font-family:var(--f)}
+#row{position:relative}
+#ghost{position:absolute;left:52px;right:20px;top:0;height:56px;line-height:56px;font-size:19px;letter-spacing:-.2px;white-space:pre;overflow:hidden;pointer-events:none}
+#ghost i{font-style:normal;visibility:hidden}#ghost u{text-decoration:none;color:var(--fg3)}
+.sec{display:flex;justify-content:space-between}.sec:empty{display:none}
+.sec a{cursor:pointer;font-weight:500}.sec a:hover{color:var(--fg)}
+.it{height:40px}.it small{display:none}.it.big{height:56px;margin-top:8px;box-shadow:inset 0 0 0 1px var(--line)}
+.it .ic{width:26px;height:26px;border-radius:8px}.it.big .ic{width:36px;height:36px}
+.it.big small,#list .it.sel small{display:block}
+#head{display:flex;align-items:center;gap:10px;padding:12px 20px 4px;border-top:1px solid var(--line);color:var(--fg2);font-size:17px}
+#head svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6}#head b{flex:1;font-weight:500}
+#chips{display:flex;gap:8px;overflow-x:auto;padding:8px 20px}
+#chips button{flex:none;border:0;border-radius:99px;padding:4px 12px;background:var(--line);color:var(--fg2);font-size:12px;cursor:pointer}
+#chips button.on{background:var(--selbg);color:var(--fg);box-shadow:inset 0 0 0 1px var(--edge)}
+#head[hidden],#chips[hidden]{display:none}
+#head:not([hidden])~#list{border-top:0}
+#list.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;align-content:start;padding-top:8px}
+#list.grid .sec{display:none}
+#list.grid .it,#list.grid .it.big{flex-direction:column;justify-content:center;gap:8px;height:96px;margin:0;padding:0 6px;box-shadow:none;text-align:center}
+#list.grid .ic{width:46px;height:46px;border-radius:13px}#list.grid .ic svg{width:22px;height:22px}#list.grid .ic img{width:30px;height:30px}
+#list.grid .tx{flex:none;width:100%}#list.grid .tx b{font-size:11.5px}
+#list.grid small,#list.grid .it.sel small,#list.grid .tag,#list.grid .run{display:none}
+#hint{display:none}
+
+/* motion */
+#list{position:relative}
+#glide{position:absolute;left:0;top:0;border-radius:16px;background:var(--selbg);box-shadow:inset 0 0 0 1px var(--line);pointer-events:none}
+#list .it.sel{background:none;box-shadow:none}#list .it{position:relative}
+#list:not(:empty){animation:none}
+#wrap{animation:pop .34s cubic-bezier(.22,1.3,.36,1)}
+@keyframes pop{from{opacity:0;transform:translate(-50%,-28px) scale(.92,.86);filter:blur(6px)}}
+body.peek:not(.open) #cats button:nth-child(2){transition-delay:25ms}
+body.peek:not(.open) #cats button:nth-child(3){transition-delay:50ms}
+body.peek:not(.open) #cats button:nth-child(4){transition-delay:75ms}
+body.peek:not(.open) #cats button:hover{transition-delay:0s}
+.out #wrap{animation:popOut .13s cubic-bezier(.4,0,1,1) forwards}
+@keyframes popOut{to{opacity:0;transform:translate(-50%,-28px) scale(.95);filter:blur(5px)}}
+body.fx-off #wrap,body.fx-off #bar,body.fx-off #cats button,body.fx-off .it{animation:none;transition:none}
+@media (prefers-reduced-motion:reduce){#wrap,#bar,#cats button,.it{animation:none!important;transition:none!important}}
