@@ -1,0 +1,15 @@
+body.strip #cluster{display:none}
+body.cluster #strip{display:none}
+#strip{position:fixed;inset:0;-webkit-app-region:drag}
+#cluster{position:fixed;right:10px;top:4px;display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--glass);box-shadow:inset 0 1px 0 var(--top),inset 0 0 0 1px var(--edge),0 10px 28px rgba(0,0,0,.4);opacity:0;transform:translateY(-12px) scale(.9);transition:opacity .18s,transform .45s var(--spring)}
+#cluster.show{opacity:1;transform:none}
+#cluster button{width:36px;height:28px;border-radius:999px;display:grid;place-items:center;color:var(--fg2);transition:background .15s,color .15s,transform .35s var(--spring)}
+#cluster button:hover{background:var(--hov);color:var(--fg)}
+#cluster button:active{transform:scale(.86)}
+#cluster button.x:hover{background:#ff5f57;color:#fff}
+
+#podind{display:flex;align-items:center;gap:7px;padding:0 12px 0 10px;margin-right:2px;border-right:1px solid var(--edge);font-size:12px;font-weight:500;color:var(--fg);max-width:190px}
+#podind[hidden]{display:none}#podind i{width:9px;height:9px;border-radius:50%;flex:none;box-shadow:0 0 0 2px rgba(255,255,255,.18)}
+#podind b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px}#podind small{color:var(--fg3);font-size:11px;white-space:nowrap}
+#cluster button:disabled{opacity:.3;pointer-events:none}
+#fw{margin-right:8px}

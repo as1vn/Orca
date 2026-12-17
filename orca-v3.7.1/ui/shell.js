@@ -1,0 +1,1 @@
+let tt = 0; orca.on('toast', msg => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 1900); });

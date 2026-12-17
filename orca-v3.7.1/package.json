@@ -1,0 +1,94 @@
+{
+  "name": "orca",
+  "productName": "Orca",
+  "version": "3.7.1",
+  "description": "Orca - a calmer browser",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never",
+    "publish": "electron-builder --win --publish always",
+    "test": "node test/unit.js && node scripts/smoke.js",
+    "test:unit": "node test/unit.js"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "@ghostery/adblocker-electron-preload": "^2.20.3",
+    "cross-fetch": "^4.0.0",
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "app.orca.browser",
+    "productName": "Orca",
+    "files": [
+      "main.js",
+      "features.js",
+      "preload.js",
+      "page-preload.js",
+      "reader-inject.js",
+      "overlay-preload.js",
+      "newtab.html",
+      "icon.png",
+      "icon.ico",
+      "icons/**/*",
+      "lib/**/*",
+      "ui/**/*",
+      "package.json"
+    ],
+    "protocols": [
+      {
+        "name": "Web link",
+        "schemes": [
+          "http",
+          "https"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico"
+    },
+    "nsis": {
+      "artifactName": "Orca-Setup.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Orca",
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico",
+      "installerHeaderIcon": "icon.ico"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "as1vn",
+        "repo": "Orca",
+        "releaseType": "release"
+      }
+    ],
+    "asarUnpack": [
+      "icons/**"
+    ]
+  },
+  "author": "web_as",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/as1vn/Orca.git"
+  },
+  "homepage": "https://github.com/as1vn/Orca",
+  "overrides": {
+    "tar": "^8.1.6"
+  }
+}

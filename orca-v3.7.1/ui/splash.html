@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;overflow:hidden;background:transparent}
+body{display:grid;place-items:center}
+#s{position:fixed;inset:0;background:#0b0b10;display:grid;place-items:center;animation:away .35s .75s ease forwards}
+img{width:96px;height:96px;animation:bob .9s cubic-bezier(.3,1.5,.4,1) both}
+@keyframes bob{0%{opacity:0;transform:translateY(26px) rotate(-14deg) scale(.8)}55%{opacity:1;transform:translateY(-10px) rotate(8deg)}100%{transform:none}}
+@keyframes away{to{opacity:0;transform:scale(1.06)}}
+</style><div id="s"><img src="../icon.png" alt=""></div>
