@@ -48,3 +48,19 @@ body.more #more{display:flex}
 .t.dots{font-size:14px;letter-spacing:0;line-height:1;color:#fff;padding:0 0 4px;box-sizing:border-box}
 body.more .t.dots{background:#fff;color:#000}
 #row{overflow:visible}
+
+/* download ring around the tab icon, focus-timer donut beside the time, now-playing controls */
+.aw{position:relative;flex:none;display:grid}
+.aw::before{content:"";position:absolute;inset:-4px;border-radius:16px;padding:2.5px;opacity:0;transition:opacity .25s;background:conic-gradient(var(--blue) calc(var(--dl,0)*360deg),rgba(255,255,255,.14) 0);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.aw.s::before{inset:-3px;border-radius:10px;padding:2px}
+body.dl .aw::before{opacity:1}
+body.fx #ctime,body.fx #time{color:#fff}
+body.fx #ctime::before,body.fx #time::before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-2px;background:conic-gradient(var(--green) calc(var(--fx,1)*360deg),rgba(255,255,255,.18) 0);-webkit-mask:radial-gradient(circle,transparent 3.3px,#000 3.7px);mask:radial-gradient(circle,transparent 3.3px,#000 3.7px)}
+#media{display:none;flex:none;gap:2px;align-items:center}
+body.med #media{display:flex}body.med:not(.fx) #time{display:none}body.med #txt{width:100px}
+#media button{width:28px;height:28px;border:0;border-radius:50%;background:transparent;padding:0;cursor:pointer;display:grid;place-items:center;transition:transform .2s var(--spring),background .15s}
+#media button:hover{background:#1c1c1e}#media button:active{transform:scale(.86)}
+#media svg{width:15px;height:15px;fill:#fff}
+#media #mp{width:32px;height:32px;background:#fff}#media #mp:hover{background:#e5e5ea}#media #mp svg{fill:#000}
+#media .ps{display:none}body.pl #media .ps{display:inline}body.pl #media .pp{display:none}
+#media button[hidden]{display:none}

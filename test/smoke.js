@@ -1,5 +1,7 @@
 // Runs inside Orca when started with --smoke (see scripts/smoke.js)
 module.exports = async c => {
+  if (process.env.ORCA_SHOTS2) return require('./shots2.js')(c);
+  if (process.env.ORCA_SHOTS3) return require('./shots3.js')(c);
   if (process.env.ORCA_SHOTS) return require('./shots.js')(c);
   const z = ms => new Promise(r => setTimeout(r, ms)), results = [];
   const ex = js => c.cmdV().webContents.executeJavaScript(js);
@@ -88,6 +90,16 @@ module.exports = async c => {
     await js('document.querySelector(".p.add").click()'); await z(700);
     await js('document.getElementById("in").value="Study";document.getElementById("go").click()'); await z(900);
     back(); return c.S.spaces.length === before + 1 && c.S.spaces.at(-1).name === 'Study' && c.S.activeSpace === c.S.spaces.at(-1).id;
+  });
+  await check('dock keeps 4 pods and puts the rest behind a ··· list', async () => {
+    for (let i = 0; i < 5; i++) c.runAction('newpod:More' + i); await z(700);
+    const [W, H] = c.win().getContentSize(), back = cursorAt(3, H / 2); c.pointer(3, H / 2); c.pointer(3, H / 2); await z(1300);
+    const v = c.podsV(); if (!v) return false; const js = s => v.webContents.executeJavaScript(s);
+    const shown = await js('document.querySelectorAll(".p:not(.more):not(.add)").length'), hasMore = await js('!!document.querySelector(".p.more")');
+    await js('document.querySelector(".p.more").click()'); await z(700);
+    const rows = await js('document.querySelectorAll(".r").length'), open = await js('document.body.classList.contains("mo")');
+    await js('document.querySelector(".r").click()'); await z(600); back();
+    return shown === 4 && hasMore && rows >= 3 && open && c.S.spaces.some(s => s.id === c.S.activeSpace);
   });
   await check('compact capsule shows without hover, stays small, hides for Spotlight', async () => {
     const [W, H] = c.win().getContentSize(), back = cursorAt(W / 2, 400); c.runAction('islandmode:always'); await z(300);

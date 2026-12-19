@@ -16,6 +16,7 @@ function layout(m) {
 function tip(i) {
   const t = $('tip'), d = els[i], r = $('dock').getBoundingClientRect(), gap = 8 + T + 16 + (d._z - ITEM);
   t.textContent = d._name; t.style.cssText = '';
+  if (d._id) { const h = document.createElement('span'); h.textContent = '  ·  right-click to delete'; h.style.color = '#8e8e93'; h.style.fontWeight = '500'; t.append(h); }
   if (st.side === 'left') { t.style.left = gap + 'px'; t.style.top = r.top + d._c + 'px'; t.style.transform = 'translateY(-50%)'; }
   else if (st.side === 'right') { t.style.right = gap + 'px'; t.style.top = r.top + d._c + 'px'; t.style.transform = 'translateY(-50%)'; }
   else { t.style.bottom = gap + 'px'; t.style.left = r.left + d._c + 'px'; t.style.transform = 'translateX(-50%)'; }
@@ -30,19 +31,27 @@ orca.on('dock', s => {
   st = s; B.classList.toggle('calm', s.calm); B.classList.toggle('lite', s.lite); B.classList.toggle('mk', s.creating);
   B.classList.toggle('l', s.side === 'left'); B.classList.toggle('r', s.side === 'right'); B.classList.toggle('b', s.side === 'bottom');
   B.style.setProperty('--len', s.len + 'px');
-  const k = s.pods.map(p => [p.id, p.name, p.color, p.icon, p.n, p.active].join('|')).join(';');
+  B.classList.toggle('mo', !!s.moreOpen);
+  const more = s.more || [], k = s.pods.concat(more).map(p => [p.id, p.name, p.color, p.icon, p.n, p.active].join('|')).join(';') + '#' + s.pods.length;
   if (k !== key) {
     key = k;
     els = s.pods.map(p => {
-      const d = document.createElement('div'); d.className = 'p' + (p.active ? ' act' : ''); d.style.background = p.color; d._name = p.name;
+      const d = document.createElement('div'); d.className = 'p' + (p.active ? ' act' : ''); d.style.background = p.color; d._name = p.name; d._id = p.id; d.oncontextmenu = e => { e.preventDefault(); orca.send('podmenu', p.id); };
       d.textContent = p.icon || (p.name[0] || 'P').toUpperCase();
       if (p.n) { const n = document.createElement('small'); n.textContent = p.n; d.append(n); }
       d.onclick = () => orca.send('pod', p.id); return d;
     });
+    if (more.length) { const mb = document.createElement('div'); mb.className = 'p more'; mb.textContent = '···'; mb._name = more.length + ' more pod' + (more.length > 1 ? 's' : ''); mb.onclick = () => orca.send('more'); els.push(mb); }
     const add = document.createElement('div'); add.className = 'p add'; add.textContent = '+'; add._name = 'New pod';
     add.onclick = () => { orca.send('create'); setTimeout(() => $('in').focus(), 80); }; els.push(add);
     $('items').replaceChildren(...els);
-    $('strip').replaceChildren(...s.pods.map(p => { const i = document.createElement('i'); i.style.background = p.color; i.title = p.name; if (p.active) i.className = 'act'; i.onclick = () => orca.send('pod', p.id); return i; }));
+    $('strip').replaceChildren(...s.pods.map(p => { const i = document.createElement('i'); i.style.background = p.color; i.title = p.name; i.oncontextmenu = e => { e.preventDefault(); orca.send('podmenu', p.id); }; if (p.active) i.className = 'act'; i.onclick = () => orca.send('pod', p.id); return i; }), ...(more.length ? [Object.assign(document.createElement('i'), { className: 'dim', title: more.length + ' more' })] : []));
+    $('list').replaceChildren(...more.map(p => {
+      const r = document.createElement('div'); r.className = 'r' + (p.active ? ' act' : '');
+      const dot = document.createElement('i'); dot.style.background = p.color; dot.textContent = p.icon || (p.name[0] || 'P').toUpperCase();
+      const nm = document.createElement('b'); nm.textContent = p.name; const ct = document.createElement('small'); ct.textContent = p.n ? p.n + (p.n > 1 ? ' tabs' : ' tab') : '';
+      r.append(dot, nm, ct); r.onclick = () => orca.send('pod', p.id); r.oncontextmenu = e => { e.preventDefault(); orca.send('podmenu', p.id); }; return r;
+    }));
   }
   layout(null);
 });

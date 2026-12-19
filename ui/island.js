@@ -50,9 +50,14 @@ orca.on('tabs', s => {
   rest.forEach((t, i) => { const d = els.get(t.id); if ($('more').children[i] !== d) $('more').insertBefore(d, $('more').children[i] || null); });
   const dd = els.get('…'); if (dd) dd.title = rest.length + ' more tab' + (rest.length === 1 ? '' : 's');
   if (open && !rest.length) setMore(false);
-  const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const now = s.dive ? s.dive.mins + 'm' : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   $('time').textContent = now; $('ctime').textContent = now;
+  B.classList.toggle('fx', !!s.dive); if (s.dive) B.style.setProperty('--fx', s.dive.frac);
+  B.classList.toggle('dl', s.dl >= 0); if (s.dl >= 0) B.style.setProperty('--dl', s.dl);
+  const md = s.media; B.classList.toggle('med', !!md); B.classList.toggle('pl', !!(md && md.playing));
+  $('mprev').hidden = !(md && md.prev); $('mnext').hidden = !(md && md.next);
 });
+$('mp').onclick = () => orca.send('media', 'toggle'); $('mprev').onclick = () => orca.send('media', 'prev'); $('mnext').onclick = () => orca.send('media', 'next');
 $('mute').onclick = () => active && orca.send('mute', active.id);
 // drops in as a small capsule, then grows into the full bar as one shape
 orca.on('show', s => {

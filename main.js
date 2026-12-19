@@ -1088,12 +1088,13 @@ function openInternal(url, title) {
 const blockedBy = new Map();
 let dive = null, diveT = null;
 const dlItems = new Map();
+const inPod = x => (x.space || S.spaces[0].id) === S.activeSpace; // bookmarks and downloads belong to a pod; old ones belong to the first
 function extraState() {
   const t = findTab(S.activeTab), w = activeWC();
   return {
     dive: dive ? { until: dive.until, total: dive.total } : null,
     dlBusy: dlItems.size,
-    starred: !!(t && (S.bookmarks || []).some(b => b.url === t.url)),
+    starred: !!(t && (S.bookmarks || []).some(b => b.url === t.url && (b.space || S.spaces[0].id) === t.spaceId)),
     blocked: w ? (blockedBy.get(w.id) || 0) : 0,
   };
 }
@@ -1230,17 +1231,17 @@ ipcMain.handle('perms:clear', e => { if (fromSettingsPage(e)) { S.perms = {}; pu
 
 // ---------- downloads ----------
 function dlList() {
-  return (S.downloads || []).map(d => ({ id: d.id, name: d.name, received: d.received, total: d.total, state: d.state, at: d.at, exists: d.state === 'done' ? fs.existsSync(d.path) : true }));
+  return (S.downloads || []).filter(inPod).map(d => ({ id: d.id, name: d.name, received: d.received, total: d.total, state: d.state, at: d.at, exists: d.state === 'done' ? fs.existsSync(d.path) : true }));
 }
 function dlPush() { viewsAt(DOWNLOADS_URL).forEach(w => w.send('dl:update', dlList())); push(); }
-function onWillDownload(e, item) {
+function onWillDownload(e, item, srcWc) {
   const dir = app.getPath('downloads');
   const name = (item.getFilename() || 'download').replace(/[<>:"/\\|?*]+/g, '_');
   const ext = path.extname(name), base = path.basename(name, ext);
   let p = path.join(dir, name), n = 1;
   while (fs.existsSync(p)) p = path.join(dir, `${base} (${n++})${ext}`);
   item.setSavePath(p);
-  const d = { id: uid(), name: path.basename(p), path: p, url: item.getURL(), received: 0, total: item.getTotalBytes(), state: 'progress', at: Date.now() };
+  const d = { id: uid(), name: path.basename(p), path: p, url: item.getURL(), received: 0, total: item.getTotalBytes(), state: 'progress', at: Date.now(), space: (S.tabs.find(t => { const v = views.get(t.id); return v && srcWc && v.webContents === srcWc; }) || {}).spaceId || S.activeSpace };
   S.downloads.unshift(d); S.downloads = S.downloads.slice(0, 60);
   dlItems.set(d.id, item);
   toast('Downloading ' + d.name);
@@ -1259,22 +1260,22 @@ ipcMain.handle('dl:open', (e, id) => { const d = dlById(id); if (fromDl(e) && d 
 ipcMain.handle('dl:show', (e, id) => { const d = dlById(id); if (fromDl(e) && d) shell.showItemInFolder(d.path); });
 ipcMain.handle('dl:cancel', (e, id) => { const it = dlItems.get(id); if (fromDl(e) && it) it.cancel(); });
 ipcMain.handle('dl:remove', (e, id) => { if (!fromDl(e)) return; S.downloads = S.downloads.filter(d => d.id !== id); dlPush(); });
-ipcMain.handle('dl:clear', e => { if (!fromDl(e)) return; S.downloads = S.downloads.filter(d => d.state === 'progress'); dlPush(); });
+ipcMain.handle('dl:clear', e => { if (!fromDl(e)) return; S.downloads = S.downloads.filter(d => d.state === 'progress' || !inPod(d)); dlPush(); });
 const openDownloads = () => openInternal(DOWNLOADS_URL, 'Downloads');
 
 // ---------- bookmarks ----------
 function toggleBookmark() {
   const t = findTab(S.activeTab);
   if (!t || isInternal(t.url) || !/^https?:/i.test(t.url)) return;
-  const i = S.bookmarks.findIndex(b => b.url === t.url);
+  const i = S.bookmarks.findIndex(b => b.url === t.url && (b.space || S.spaces[0].id) === t.spaceId);
   if (i >= 0) { S.bookmarks.splice(i, 1); toast('Bookmark removed'); }
-  else { S.bookmarks.unshift({ url: t.url, title: t.title || t.url, favicon: t.favicon || '', at: Date.now() }); toast('Bookmarked'); }
+  else { S.bookmarks.unshift({ url: t.url, title: t.title || t.url, favicon: t.favicon || '', at: Date.now(), space: t.spaceId }); toast('Bookmarked'); }
   push();
 }
 const fromBm = e => /^file:.*\/ui\/bookmarks\.html/.test((e.senderFrame && e.senderFrame.url) || '');
-ipcMain.handle('bm:get', e => (fromBm(e) ? S.bookmarks.map(b => ({ url: b.url, title: b.title, at: b.at, favicon: b.favicon || '' })) : null));
-ipcMain.handle('bm:remove', (e, url) => { if (!fromBm(e)) return false; S.bookmarks = S.bookmarks.filter(b => b.url !== String(url)); push(); return true; });
-ipcMain.handle('bm:clear', e => { if (!fromBm(e)) return false; S.bookmarks = []; push(); return true; });
+ipcMain.handle('bm:get', e => (fromBm(e) ? S.bookmarks.filter(inPod).map(b => ({ url: b.url, title: b.title, at: b.at, favicon: b.favicon || '' })) : null));
+ipcMain.handle('bm:remove', (e, url) => { if (!fromBm(e)) return false; S.bookmarks = S.bookmarks.filter(b => !(b.url === String(url) && inPod(b))); push(); return true; });
+ipcMain.handle('bm:clear', e => { if (!fromBm(e)) return false; S.bookmarks = S.bookmarks.filter(b => !inPod(b)); push(); return true; });
 ipcMain.handle('bm:open', (e, url, inNew) => {
   if (!fromBm(e) || !/^https?:/i.test(String(url))) return false;
   if (inNew) newTab(String(url)); else navigate(String(url));
@@ -1428,7 +1429,7 @@ runAction = name => (EXTRA_ACTIONS[name] ? EXTRA_ACTIONS[name]() : _runAction(na
 const _sendOv = sendOv;
 sendOv = (v, name, payload) => {
   if (v === cmdV && name === 'open' && payload) payload.sounds = !!settings.sounds;
-  if (v === cmdV && name === 'open' && payload) payload.bookmarks = (S.bookmarks || []).map(b => ({ url: b.url, title: b.title }));
+  if (v === cmdV && name === 'open' && payload) payload.bookmarks = (S.bookmarks || []).filter(inPod).map(b => ({ url: b.url, title: b.title }));
   return _sendOv(v, name, payload);
 };
 const _applySettings = applySettings;
@@ -1650,8 +1651,10 @@ const pwLoad = () => { if (!pwList) { try { pwList = JSON.parse(fs.readFileSync(
 const pwSave = () => fs.writeFile(PW_FILE, JSON.stringify(pwList || []), () => {});
 const pwEnc = t => safeStorage.encryptString(pwWrap(t)).toString('base64');
 const pwDec = b => { try { return pwUnwrap(safeStorage.decryptString(Buffer.from(b, 'base64'))); } catch { return ''; } };
+const podOf = x => x.pod || S.spaces[0].id;
 const isTabSender = e => [...views.values()].some(v => v.webContents === e.sender);
 const tabOfSender = e => S.tabs.find(t => { const v = views.get(t.id); return v && v.webContents === e.sender; });
+const tabPod = e => { const t = tabOfSender(e); return t ? t.spaceId : S.activeSpace; };
 const originOf = e => { try { return new URL((e.senderFrame && e.senderFrame.url) || '').origin; } catch { return ''; } };
 function askPass(host, what, done) { permQ.push({ host, what, btns: ['Never', 'Not now', 'Save'], done }); if (!permCur) nextPerm(); }
 const _sendOvPw = sendOv;
@@ -1667,21 +1670,21 @@ ipcMain.on('orcword:captured', (e, c) => {
   if (sp && sp.secret) return;
   S.pwNever = S.pwNever || [];
   if (S.pwNever.includes(origin)) return;
-  const list = pwLoad(), ex = list.find(x => x.origin === origin && x.user === c.user);
+  const pod = t ? t.spaceId : S.activeSpace, list = pwLoad(), ex = list.find(x => x.origin === origin && x.user === c.user && podOf(x) === pod);
   if (ex && pwDec(ex.pw) === c.pass) return;
   askPass(new URL(origin).hostname, (ex ? 'Update' : 'Save') + ' password for ' + String(c.user).slice(0, 40) + '?', (ok, remember) => {
     if (!ok && remember) { S.pwNever.push(origin); push(); return; }
     if (!(ok && remember)) return;
     if (ex) ex.pw = pwEnc(String(c.pass).slice(0, 500));
-    else list.unshift({ id: uid(), origin, user: String(c.user).slice(0, 200), pw: pwEnc(String(c.pass).slice(0, 500)), at: Date.now() });
+    else list.unshift({ id: uid(), origin, user: String(c.user).slice(0, 200), pw: pwEnc(String(c.pass).slice(0, 500)), at: Date.now(), pod });
     pwSave(); toast('Saved to Orcword');
   });
 });
-ipcMain.handle('orcword:lookup', e => (isTabSender(e) && !pwLocked() ? pwLoad().filter(x => x.origin === originOf(e)).map(x => ({ id: x.id, user: x.user })) : []));
-ipcMain.handle('orcword:get', (e, id) => { if (!isTabSender(e) || pwLocked()) return null; const x = pwLoad().find(y => y.id === id && y.origin === originOf(e)); return x ? { user: x.user, pass: pwDec(x.pw) } : null; });
+ipcMain.handle('orcword:lookup', e => (isTabSender(e) && !pwLocked() ? pwLoad().filter(x => x.origin === originOf(e) && podOf(x) === tabPod(e)).map(x => ({ id: x.id, user: x.user })) : []));
+ipcMain.handle('orcword:get', (e, id) => { if (!isTabSender(e) || pwLocked()) return null; const x = pwLoad().find(y => y.id === id && y.origin === originOf(e) && podOf(y) === tabPod(e)); return x ? { user: x.user, pass: pwDec(x.pw) } : null; });
 const fromPw = e => /^file:.*\/ui\/orcword\.html/.test((e.senderFrame && e.senderFrame.url) || '');
 const pwById = id => pwLoad().find(y => y.id === id);
-ipcMain.handle('pw:list', e => (fromPw(e) && !pwLocked() ? pwLoad().map(x => ({ id: x.id, origin: x.origin, user: x.user, at: x.at })) : null));
+ipcMain.handle('pw:list', e => (fromPw(e) && !pwLocked() ? pwLoad().filter(x => podOf(x) === S.activeSpace).map(x => ({ id: x.id, origin: x.origin, user: x.user, at: x.at })) : null));
 ipcMain.handle('pw:reveal', (e, id) => { const x = fromPw(e) && !pwLocked() && pwById(id); return x ? pwDec(x.pw) : null; });
 ipcMain.handle('pw:copy', (e, id) => {
   const x = fromPw(e) && !pwLocked() && pwById(id); if (!x) return;
@@ -1692,7 +1695,7 @@ ipcMain.handle('pw:remove', (e, id) => { if (fromPw(e)) { pwList = pwLoad().filt
 ipcMain.handle('pw:add', (e, o) => {
   if (!fromPw(e) || pwLocked() || !o || !o.site || !o.user || !o.pass || !safeStorage.isEncryptionAvailable()) return false;
   let origin = ''; try { origin = new URL(/^https?:/.test(o.site) ? o.site : 'https://' + o.site).origin; } catch { return false; }
-  pwLoad().unshift({ id: uid(), origin, user: String(o.user), pw: pwEnc(String(o.pass)), at: Date.now() }); pwSave(); return true;
+  pwLoad().unshift({ id: uid(), origin, user: String(o.user), pw: pwEnc(String(o.pass)), at: Date.now(), pod: S.activeSpace }); pwSave(); return true;
 });
 const openOrcword = () => openInternal(ORCWORD_URL, 'Orcword');
 EXTRA_ACTIONS.orcword = openOrcword;
@@ -2074,7 +2077,7 @@ cmdActions = () => [{ name: 'podedit', label: 'Edit this pod…', hint: '' }, { 
 
 // ---------- startup timing and the smoke test (npm test) ----------
 app.on('browser-window-created', (e, w) => w.once('ready-to-show', () => { global.__readyMs = global.__readyMs || Math.round(process.uptime() * 1000); }));
-if (process.argv.includes('--smoke')) app.whenReady().then(() => setTimeout(() => require('./test/smoke.js')({ app, win: () => win, S, settings: () => settings, newTab, activate: id => activate(id), openCmd, closeCmd, runAction, activeWC, reapOverlays: () => reapOverlays(), trimTabs: () => trimTabs(), napAll: () => napAll(), pointer: (x, y) => { pointer(x, y); podsPointer(x, y); }, podsV: () => podsV, isleV: () => isleV, isleS: () => isleS, podsS: () => podsS, showPods: h => showPods(h), setFocus: m => setFocus(m), views, cmdV: () => cmdV, cmdOpen: () => cmdOpen, openSettings, TOUR_URL, OFFLINE_URL, findTab, closeTab, toast }), 3500));
+if (process.argv.includes('--smoke')) app.whenReady().then(() => setTimeout(() => require('./test/smoke.js')({ app, win: () => win, S, settings: () => settings, newTab, activate: id => activate(id), openCmd, closeCmd, runAction, activeWC, reapOverlays: () => reapOverlays(), trimTabs: () => trimTabs(), napAll: () => napAll(), pointer: (x, y) => { pointer(x, y); podsPointer(x, y); }, podsV: () => podsV, isleV: () => isleV, mediaFake: (id, pr) => { mediaTab = id; mediaAt = Date.now(); mediaProbe = pr; }, isleS: () => isleS, podsS: () => podsS, showPods: h => showPods(h), setFocus: m => setFocus(m), views, cmdV: () => cmdV, cmdOpen: () => cmdOpen, openSettings, TOUR_URL, OFFLINE_URL, findTab, closeTab, toast }), 3500));
 
 // ---------- Orcword master password: a second lock on top of Windows encryption (see lib/orcword-lock.js) ----------
 const pwl = require('./lib/orcword-lock.js')({ file: path.join(DATA_DIR, 'orcword-lock.json') });
@@ -2110,8 +2113,8 @@ function importBookmarks(from) {
   let data; try { data = JSON.parse(fs.readFileSync(path.join(base, ...rel, 'User Data', 'Default', 'Bookmarks'), 'utf8')); } catch { toast('Could not find ' + from + ' bookmarks'); return -1; }
   const found = []; const walk = n => { if (!n) return; if (n.type === 'url' && /^https?:/.test(n.url || '')) found.push({ url: n.url, title: String(n.name || n.url).slice(0, 200) }); (n.children || []).forEach(walk); };
   Object.values(data.roots || {}).forEach(walk);
-  const have = new Set((S.bookmarks || []).map(b => b.url)); let n = 0;
-  for (const b of found.slice(0, 2000)) if (!have.has(b.url)) { have.add(b.url); S.bookmarks.push({ url: b.url, title: b.title, favicon: '', at: Date.now() - n }); n++; }
+  const have = new Set((S.bookmarks || []).filter(inPod).map(b => b.url)); let n = 0;
+  for (const b of found.slice(0, 2000)) if (!have.has(b.url)) { have.add(b.url); S.bookmarks.push({ url: b.url, title: b.title, favicon: '', at: Date.now() - n, space: S.activeSpace }); n++; }
   push(); toast('Imported ' + n + ' bookmark' + (n === 1 ? '' : 's') + ' from ' + from[0].toUpperCase() + from.slice(1)); return n;
 }
 function pwImportRows(rows) {
@@ -2121,8 +2124,8 @@ function pwImportRows(rows) {
   for (const r of rows.slice(1, 3001)) {
     let origin = ''; try { origin = new URL(/^https?:/.test(r[iu]) ? r[iu] : 'https://' + r[iu]).origin; } catch { continue; }
     const user = String(r[iN] || '').slice(0, 200), pass = String(r[iP] || '').slice(0, 500); if (!user || !pass) continue;
-    const ex = list.find(x => x.origin === origin && x.user === user); if (ex) continue;
-    list.unshift({ id: uid(), origin, user, pw: pwEnc(pass), at: Date.now() }); n++;
+    const ex = list.find(x => x.origin === origin && x.user === user && podOf(x) === S.activeSpace); if (ex) continue;
+    list.unshift({ id: uid(), origin, user, pw: pwEnc(pass), at: Date.now(), pod: S.activeSpace }); n++;
   }
   pwSaveNow(); return n;
 }
@@ -2230,7 +2233,7 @@ ipcMain.handle('newtab:extra', e => {
   if (!fromNewtab(e)) return null;
   const seen = new Set(), recent = [];
   for (const h of [...S.history].sort((a, b) => (b.at || b.time || b.ts || 0) - (a.at || a.time || a.ts || 0))) {
-    if (h.spaceId !== S.activeSpace || !/^https?:/.test(h.url)) continue;
+    if ((h.space || S.spaces[0].id) !== S.activeSpace || !/^https?:/.test(h.url)) continue;
     const host = new URL(h.url).hostname.replace(/^www\./, '');
     if (seen.has(host)) continue;
     seen.add(host); recent.push({ url: h.url, title: h.title || host, host });
@@ -2295,7 +2298,7 @@ const isleTabs = () => S.tabs.filter(t => t.kind === 'fav' || t.spaceId === S.ac
 function fillIsle() {
   const list = isleTabs(), W = win.getContentSize()[0], pw = Math.max(380, Math.min(520, W - 300));
   isleV.setBounds(isleS === 2 || Date.now() < isleShrink ? { x: Math.round((W - pw) / 2) - 24, y: 0, width: pw + 48, height: isleH } : { x: Math.round((W - 270) / 2), y: 0, width: 270, height: 38 });
-  sendOv(isleV, 'tabs', { accent: podColor(), calm: !!settings.reduceMotion, lite: settings.effects === 'off', w: pw, tabs: list.map(t => { const wc = views.get(t.id)?.webContents; return { id: t.id, title: String(t.title || t.url || 'Tab'), icon: t.favicon || '', host: /^https?:/.test(t.url) ? new URL(t.url).hostname.replace(/^www\./, '') : '', active: t.id === S.activeTab, audible: !!wc?.isCurrentlyAudible(), muted: !!wc?.audioMuted }; }) });
+  sendOv(isleV, 'tabs', { accent: podColor(), calm: !!settings.reduceMotion, lite: settings.effects === 'off', w: pw, dl: dlFrac(), dive: diveInfo(), media: mediaInfo(), tabs: list.map(t => { const wc = views.get(t.id)?.webContents; return { id: t.id, title: String(t.title || t.url || 'Tab'), icon: t.favicon || '', host: /^https?:/.test(t.url) ? new URL(t.url).hostname.replace(/^www\./, '') : '', active: t.id === S.activeTab, audible: !!wc?.isCurrentlyAudible(), muted: !!wc?.audioMuted }; }) });
 }
 function setIsle(s) {
   if (s === isleS) return;
@@ -2333,6 +2336,7 @@ ipcMain.on('ov', (e, name, p) => {
   else if (name === 'shut' && findTab(String(p))) closeTab(String(p));
   else if (name === 'size') { isleH = Math.max(104, Math.min(360, Number(p) || 104)); }
   else if (name === 'mute') { const wc = views.get(String(p))?.webContents; if (wc) wc.audioMuted = !wc.audioMuted; }
+  else if (name === 'media' && ['toggle', 'next', 'prev'].includes(p)) mediaDo(p);
   else if (name === 'new') { hideIsle(); return openCmd('new'); }
   if (isleS) { win.contentView.addChildView(isleV); fillIsle(); activeWC()?.focus(); }
 });
@@ -2354,19 +2358,26 @@ runAction = name => {
 // ---------- v3.12: the pod dock (left / right / bottom, Mac-style) ----------
 const dockSide = () => ['left', 'right', 'bottom', 'off'].includes(settings.podDock) ? settings.podDock : 'left';
 const dockIdle = () => settings.podIdle === 'hidden' ? 'hidden' : 'dots';
-let podsV = null, podsS = 0, podsDwell = 0, podsAway = 0, podsT = null, podsHold = 0, podsMaking = false, podsShrink = 0, podsIdleN = 0; // podsS: 0 gone, 1 dots, 2 dock
-const dockLen = () => (S.spaces.length + 1) * 52 + 16;
+let podsV = null, podsS = 0, podsDwell = 0, podsAway = 0, podsT = null, podsHold = 0, podsMaking = false, podsMore = false, podsShrink = 0, podsIdleN = 0; // podsS: 0 gone, 1 dots, 2 dock
+const dockItems = () => Math.min(S.spaces.length, 4) + (S.spaces.length > 4 ? 1 : 0) + 1;
+const dockLen = () => dockItems() * 52 + 16;
+function dockPods() {
+  const all = S.spaces.map(s => ({ id: s.id, name: s.name, color: s.color, icon: s.icon || '', active: s.id === S.activeSpace, n: S.tabs.filter(t => t.spaceId === s.id && t.kind !== 'fav').length }));
+  const vis = all.slice(0, 4), rest = all.slice(4), ai = rest.findIndex(p => p.active);
+  if (ai >= 0) { const [a] = rest.splice(ai, 1); rest.unshift(vis.pop()); vis.push(a); } // the pod you're in is always on the dock
+  return { pods: vis, more: rest };
+}
 function dockBounds(state) {
-  const [W, H] = win.getContentSize(), side = dockSide(), vert = side !== 'bottom', n = S.spaces.length;
+  const [W, H] = win.getContentSize(), side = dockSide(), vert = side !== 'bottom', n = dockItems() - 1;
   if (state === 1) { const len = Math.min(n * 16 + 14, vert ? H : W), t = 22; return vert ? { x: side === 'left' ? 0 : W - t, y: Math.round((H - len) / 2), width: t, height: len } : { x: Math.round((W - len) / 2), y: H - t, width: len, height: t }; }
   const len = Math.min(dockLen() + 90, vert ? H : W);
-  if (vert) { const t = 92 + (podsMaking ? 280 : 140), h = podsMaking ? Math.min(Math.max(len, 230), H) : len; return { x: side === 'left' ? 0 : W - t, y: Math.round((H - h) / 2), width: t, height: h }; }
-  const t = 92 + (podsMaking ? 150 : 40), w = Math.min(Math.max(len, podsMaking ? 330 : 0), W); return { x: Math.round((W - w) / 2), y: H - t, width: w, height: t };
+  if (vert) { const t = 92 + (podsMaking || podsMore ? 280 : 140), h = podsMaking ? Math.min(Math.max(len, 230), H) : podsMore ? Math.min(Math.max(len, 300), H) : len; return { x: side === 'left' ? 0 : W - t, y: Math.round((H - h) / 2), width: t, height: h }; }
+  const t = 92 + (podsMaking ? 150 : podsMore ? 270 : 40), w = Math.min(Math.max(len, podsMaking || podsMore ? 330 : 0), W); return { x: Math.round((W - w) / 2), y: H - t, width: w, height: t };
 }
 function fillDock() {
   podsV.setBounds(dockBounds(podsS === 2 || Date.now() < podsShrink ? 2 : 1));
   sendOv(podsV, 'dock', { side: dockSide(), creating: podsMaking, calm: !!settings.reduceMotion, lite: settings.effects === 'off', len: dockLen(),
-    pods: S.spaces.map(s => ({ id: s.id, name: s.name, color: s.color, icon: s.icon || '', active: s.id === S.activeSpace, n: S.tabs.filter(t => t.spaceId === s.id && t.kind !== 'fav').length })) });
+    ...dockPods(), moreOpen: podsMore });
 }
 function setDock(s) {
   if (s === podsS || !win || win.isDestroyed()) return;
@@ -2382,6 +2393,7 @@ function podsPointer(x, y) {
   if (busyUi || side === 'off') { if (podsS) { podsMaking = false; setDock(0); } return; }
   if (podsS === 2) {
     if (podsMaking || Date.now() < podsHold) return;
+    if (podsMore) { const pb = podsV.getBounds(); if (x >= pb.x - 10 && x <= pb.x + pb.width + 10 && y >= pb.y - 10 && y <= pb.y + pb.height + 10) podsAway = 0; else if (++podsAway >= 6) { podsMore = false; fillDock(); } return; }
     const b = podsV.getBounds(), L = 100;
     const over = side === 'left' ? x <= L && y >= b.y - 10 && y <= b.y + b.height + 10 : side === 'right' ? x >= W - L && y >= b.y - 10 && y <= b.y + b.height + 10 : y >= H - L && x >= b.x - 10 && x <= b.x + b.width + 10;
     if (over) podsAway = 0; else if (++podsAway >= 4) setDock(idle === 'dots' ? 1 : 0);
@@ -2393,14 +2405,16 @@ function podsPointer(x, y) {
   if (hot) { if (++podsDwell >= 2) setDock(2); } else podsDwell = 0;
 }
 setInterval(() => {
-  if (!win || win.isDestroyed() || !win.isFocused()) { if (podsS === 2) { podsMaking = false; setDock(dockIdle() === 'dots' ? 1 : 0); } return; }
+  if (!win || win.isDestroyed() || !win.isFocused()) { if (podsS === 2) { podsMaking = false; podsMore = false; setDock(dockIdle() === 'dots' ? 1 : 0); } return; }
   const p = screen.getCursorScreenPoint(), b = win.getContentBounds(); podsPointer(p.x - b.x, p.y - b.y);
 }, 100);
-setInterval(() => { if (isleS && alive(isleV)) fillIsle(); }, 30000); // keeps the clock in the capsule right
+setInterval(() => { if (isleS && alive(isleV)) fillIsle(); }, 15000); // keeps the clock in the capsule right
 ipcMain.on('ov', (e, name, p) => {
   if (!alive(podsV) || e.sender !== podsV.webContents) return;
-  if (name === 'pod' && S.spaces.some(s => s.id === String(p))) { switchSpace(String(p)); activeWC()?.focus(); }
-  else if (name === 'create') { podsMaking = true; fillDock(); podsV.webContents.focus(); return; }
+  if (name === 'pod' && S.spaces.some(s => s.id === String(p))) { podsMore = false; switchSpace(String(p)); activeWC()?.focus(); }
+  else if (name === 'more') { podsMore = !podsMore; podsMaking = false; fillDock(); return; }
+  else if (name === 'podmenu' && S.spaces.some(s => s.id === String(p))) { require('electron').Menu.buildFromTemplate([{ label: 'Delete pod', enabled: S.spaces.length > 1, click: () => deleteSpace(String(p)) }]).popup({ window: win }); return; }
+  else if (name === 'create') { podsMaking = true; podsMore = false; fillDock(); podsV.webContents.focus(); return; }
   else if (name === 'done') { podsMaking = false; fillDock(); activeWC()?.focus(); return; }
   else if (name === 'make' && p && typeof p.name === 'string') { podsMaking = false; actions.newspace(p.name.slice(0, 24), /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '', '', true); win.contentView.addChildView(podsV); fillDock(); podsHold = Date.now() + 1500; activeWC()?.focus(); return; }
   if (podsS) { win.contentView.addChildView(podsV); fillDock(); }
@@ -2412,7 +2426,7 @@ reapOverlays = () => { _reapPods(); if (!alive(podsV) || podsS) podsIdleN = 0; e
 function syncBars() {
   if (!win || win.isDestroyed()) return;
   const m = isleMode(); if (m === 'off' || (m === 'hover' && isleS === 1)) setIsle(0); else if (isleS) fillIsle();
-  if (dockSide() === 'off' || (dockIdle() === 'hidden' && podsS === 1)) { podsMaking = false; setDock(0); } else if (podsS) fillDock();
+  if (dockSide() === 'off' || (dockIdle() === 'hidden' && podsS === 1)) { podsMaking = false; podsMore = false; setDock(0); } else if (podsS) fillDock();
 }
 const _applyBars = applySettings;
 applySettings = function () { _applyBars.apply(this, arguments); syncBars(); };
@@ -2432,3 +2446,42 @@ runAction = name => {
 };
 // switching pods flashes the dock instead of a toast
 switchSpace = (orig => id => { const moved = id !== S.activeSpace; orig(id); if (moved && dockSide() !== 'off' && !cmdOpen && podsS !== 2) showPods(1700); })(switchSpace);
+
+// ---------- v3.12.2: pods are independent: own logins, cookies and storage ----------
+app.whenReady().then(() => setTimeout(() => {
+  if (settings.podsIsolated) return;
+  S.spaces.slice(1).filter(s => !s.secret && (!s.profile || s.profile === 'default')).forEach(s => actions.editspace(s.id, undefined, undefined, undefined, true));
+  settings.podsIsolated = true; saveSettings();
+}, 1500));
+
+// ---------- v3.13: pill extras: download ring, focus-timer ring, now playing ----------
+function dlFrac() { let got = 0, all = 0, n = 0; for (const d of S.downloads || []) if (d.state === 'progress') { n++; got += d.received || 0; all += d.total || 0; } return n ? (all > 0 ? Math.min(1, got / all) : 0.05) : -1; }
+function diveInfo() { if (!dive) return null; const left = Math.max(0, dive.until - Date.now()); return { mins: Math.max(1, Math.ceil(left / 60000)), frac: Math.min(1, left / (dive.total * 60000)) }; }
+const MEDIA_NEXT = ['.ytp-next-button', 'ytmusic-player-bar .next-button', 'button[data-testid="control-button-skip-forward"]', '.skipControl__next', '[aria-label="Next"]', '[aria-label="Next track"]', '[aria-label="Next song"]'];
+const MEDIA_PREV = ['.ytp-prev-button', 'ytmusic-player-bar .previous-button', 'button[data-testid="control-button-skip-back"]', '.skipControl__previous', '[aria-label="Previous"]', '[aria-label="Previous track"]', '[aria-label="Previous song"]'];
+let mediaTab = null, mediaAt = 0, mediaProbe = { next: false, prev: false };
+function mediaInfo() {
+  const list = isleTabs(), aud = list.find(t => views.get(t.id)?.webContents?.isCurrentlyAudible());
+  if (aud) { mediaTab = aud.id; mediaAt = Date.now(); }
+  else if (mediaTab && (!list.some(t => t.id === mediaTab) || Date.now() - mediaAt > 15 * 60000)) mediaTab = null;
+  if (!mediaTab) return null;
+  return { playing: !!views.get(mediaTab)?.webContents?.isCurrentlyAudible(), next: mediaProbe.next, prev: mediaProbe.prev };
+}
+function mediaDo(op) {
+  const wc = mediaTab && views.get(mediaTab)?.webContents; if (!wc || wc.isDestroyed()) return;
+  const js = op === 'toggle'
+    ? `(()=>{const m=[...document.querySelectorAll('video,audio')],p=m.find(x=>!x.paused&&!x.ended);if(p){p.pause();return}const c=m.find(x=>x.readyState>0)||m[0];if(c)c.play()})()`
+    : `(()=>{const e=${JSON.stringify(op === 'next' ? MEDIA_NEXT : MEDIA_PREV)}.map(s=>document.querySelector(s)).find(Boolean);if(e)e.click();else if(${op === 'prev'})document.querySelectorAll('video,audio').forEach(x=>x.currentTime=0)})()`;
+  wc.executeJavaScript(js, true).catch(() => {});
+  for (const ms of [400, 1400]) setTimeout(() => { if (isleS && alive(isleV)) fillIsle(); }, ms);
+}
+setInterval(async () => {
+  const wc = isleS === 2 && mediaTab && views.get(mediaTab)?.webContents; if (!wc || wc.isDestroyed()) return;
+  try {
+    const r = await wc.executeJavaScript(`(()=>{const q=a=>a.some(x=>document.querySelector(x));return{next:q(${JSON.stringify(MEDIA_NEXT)}),prev:q(${JSON.stringify(MEDIA_PREV)})}})()`);
+    if (r.next !== mediaProbe.next || r.prev !== mediaProbe.prev) { mediaProbe = r; if (isleS && alive(isleV)) fillIsle(); }
+  } catch {}
+}, 1500);
+// a new tab view lands on top of everything: put the pill and the dock back above the page
+const _raiseChromeBars = raiseChrome;
+raiseChrome = function () { try { if (isleS && alive(isleV)) win.contentView.addChildView(isleV); if (podsS && alive(podsV)) win.contentView.addChildView(podsV); } catch {} return _raiseChromeBars.apply(this, arguments); };

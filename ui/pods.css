@@ -1,6 +1,6 @@
 html,body{margin:0;height:100%;overflow:hidden;background:transparent;font:500 12px "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;color:#fff;user-select:none}
 :root{--T:64px;--green:#3dea5c;--grey:#8e8e93;--spring:cubic-bezier(.3,1.35,.4,1);--bg:#050506}
-#dock,#strip,#card,#tip{position:fixed}
+#dock,#strip,#card,#tip,#more{position:fixed}
 #dock{background:var(--bg);border-radius:24px;box-shadow:0 0 0 1px rgba(255,255,255,.09),0 14px 34px rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .2s,transform .42s var(--spring)}
 body.l #dock,body.r #dock{top:50%;width:var(--T);height:var(--len);margin-top:calc(var(--len)/-2)}
 body.l #dock{left:8px;transform:translateX(-34px) scale(.9)}body.r #dock{right:8px;transform:translateX(34px) scale(.9)}
@@ -32,3 +32,18 @@ body.mk #card{opacity:1;transform:none;pointer-events:auto}
 #sw i:hover{transform:scale(1.15)}#sw i.on{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px #fff}
 body.calm *{transition:none!important;animation:none!important}
 body.lite *{filter:none!important}
+
+.p.more{background:#1c1c1e;font-size:17px;letter-spacing:1px;padding-bottom:6px;box-sizing:border-box}
+#strip i.dim{opacity:.35}
+#more{width:230px;max-height:236px;overflow-y:auto;box-sizing:border-box;background:var(--bg);border-radius:22px;padding:8px;box-shadow:0 0 0 1px rgba(255,255,255,.09),0 14px 34px rgba(0,0,0,.4);opacity:0;pointer-events:none;scrollbar-width:thin;scrollbar-color:#3a3a3c transparent;transition:opacity .2s,transform .4s var(--spring)}
+body.l #more{left:calc(var(--T) + 24px);top:50%;transform:translateY(-50%) scale(.92)}
+body.r #more{right:calc(var(--T) + 24px);top:50%;transform:translateY(-50%) scale(.92)}
+body.b #more{bottom:calc(var(--T) + 24px);left:50%;transform:translateX(-50%) scale(.92)}
+body.mo.l #more,body.mo.r #more{opacity:1;pointer-events:auto;transform:translateY(-50%)}
+body.mo.b #more{opacity:1;pointer-events:auto;transform:translateX(-50%)}
+.r{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:17px;cursor:pointer}
+.r:hover,.r.act{background:#1c1c1e}
+.r i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 11px system-ui;font-style:normal}
+.r.act i{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px #fff}
+.r b{flex:1;min-width:0;font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r small{flex:none;color:var(--grey)}
