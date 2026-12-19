@@ -122,23 +122,17 @@ function drawGhost() {
   const v = $('q').value, on = ghost && v && v === v.trim() && $('q').scrollWidth <= $('q').clientWidth;
   $('ghost').firstChild.textContent = on ? v : ''; $('ghost').lastChild.textContent = on ? ghost : '';
 }
-const still = () => document.body.classList.contains('fx-off') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const still = () => document.body.classList.contains('calm');
 const SPRING = 'cubic-bezier(.22,1.15,.36,1)';
-const glide = document.createElement('div'); glide.id = 'glide';
-let last_ = null, lastCat = 'all';
-// one highlight that slides between rows instead of blinking from one to the next
-function slide(animate) {
-  const r = rowEls[sel]; glide.hidden = !r; if (!r) { last_ = null; return; }
-  const to = { transform: `translate(${r.offsetLeft}px,${r.offsetTop}px)`, width: r.offsetWidth + 'px', height: r.offsetHeight + 'px' };
-  Object.assign(glide.style, to);
-  if (animate && last_ && !still()) glide.animate([last_, to], { duration: 230, easing: SPRING });
-  last_ = to;
+let lastCat = 'all';
+function closeTabItem(it, el) {
+  if (el.classList.contains('closing')) return;
+  el.classList.add('closing'); sfx(520, 300, .05);
+  setTimeout(() => { data.tabs = data.tabs.filter(t => t.id !== it.id); orca.send('closetab', it.id); render(); $('q').focus(); }, still() ? 0 : 160);
 }
 function render() {
   const from = $('bar').offsetHeight;
   draw();
-  if (rowEls.length) $('list').prepend(glide);
-  slide(true);
   if (still()) return;
   const to = $('bar').offsetHeight;
   // the pill grows and shrinks into the panel instead of jumping
@@ -159,7 +153,8 @@ function draw() {
       if (it.sec !== 'Top hit' && !CATS[cat]) rows.push(h); }
     const d = document.createElement('div'); d.className = 'it' + (i === sel ? ' sel' : '') + (it.sec === 'Top hit' ? ' big' : '') + (wasEmpty ? ' enter' : ''); d.style.setProperty('--i', Math.min(i, 9));
     const ic = document.createElement('span'); ic.className = 'ic';
-    if (it.dot) { ic.style.background = it.dot; ic.style.borderRadius = '50%'; } else if (it.fav) { const im = document.createElement('img'); im.src = it.fav; im.onerror = () => { ic.innerHTML = SVG.go; }; ic.append(im); } else ic.innerHTML = SVG[it.ic];
+    if (it.dot) { ic.style.background = it.dot; ic.style.borderRadius = '50%'; } else if (it.fav) { const im = document.createElement('img'); im.src = it.fav; im.onerror = () => { im.insertAdjacentHTML('afterend', SVG.go); im.remove(); }; ic.append(im); } else ic.innerHTML = SVG[it.ic];
+    if (it.t === 'tab') { const x = document.createElement('button'); x.className = 'kill'; x.title = 'Close tab'; x.innerHTML = '<svg viewBox="0 0 10 10"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5"/></svg>'; x.onclick = e => { e.stopPropagation(); closeTabItem(it, d); }; ic.append(x); }
     const tx = document.createElement('div'); tx.className = 'tx';
     const b = document.createElement('b'); if (it.pre) { b.append(it.pre + ' '); const ch = document.createElement('span'); ch.className = 'chip'; ch.textContent = it.param; b.append(ch); } else hl(b, it.label);
     const sm = document.createElement('small'); sm.textContent = it.sub;
@@ -174,7 +169,7 @@ function draw() {
   document.body.classList.toggle('open', items.length > 0); panel(); drawGhost();
   document.querySelectorAll('#cats button').forEach(b => b.classList.toggle('on', b.dataset.c === cat));
 }
-function mark() { rowEls.forEach((c, i) => c.classList.toggle('sel', i === sel)); slide(true); const c = rowEls[sel]; if (c) c.scrollIntoView({ block: 'nearest' }); }
+function mark() { rowEls.forEach((c, i) => c.classList.toggle('sel', i === sel)); const c = rowEls[sel]; if (c) c.scrollIntoView({ block: 'nearest' }); }
 function choose(i) {
   const it = items[i]; if (!it) return;
   if (it.t === 'url') orca.send('submit', { type: 'url', text: it.text, mode: data.mode });
@@ -197,11 +192,11 @@ $('q').onkeydown = e => {
   else if (ghost && (e.key === 'Tab' || (e.key === 'ArrowRight' && e.target.selectionStart === e.target.value.length))) { e.preventDefault(); e.target.value += ghost; e.target.oninput(); }
   else if ((e.altKey || e.ctrlKey) && /^[0-4]$/.test(e.key)) { e.preventDefault(); setCat(['all', 'tabs', 'pods', 'actions', 'clip'][+e.key]); }
   else if (e.key === 'Enter') choose(sel);
-  else if (e.ctrlKey && e.key.toLowerCase() === 'w' && items[sel] && items[sel].t === 'tab') { e.preventDefault(); orca.send('submit', { type: 'action', name: 'closetabid:' + items[sel].id }); }
+  else if (e.ctrlKey && e.key.toLowerCase() === 'w' && items[sel] && items[sel].t === 'tab') { e.preventDefault(); closeTabItem(items[sel], rowEls[sel]); }
 };
 $('back').onmousedown = () => orca.send('close');
 orca.on('open', d => {
-  data = d; echo = []; echoFor = ''; document.body.classList.toggle('light', !d.dark); document.body.classList.toggle('fx-off', d.fx === 'off'); document.body.classList.toggle('fx-full', d.fx === 'full'); $('snap').classList.remove('on'); $('list').classList.add('anim'); setTimeout(() => $('list').classList.remove('anim'), 700);
+  data = d; echo = []; echoFor = ''; document.body.classList.toggle('light', !d.dark); document.body.classList.toggle('fx-off', d.fx === 'off'); document.body.classList.toggle('calm', !!d.calm); if (d.accent) document.body.style.setProperty('--accent', d.accent); document.body.classList.toggle('fx-full', d.fx === 'full'); $('snap').classList.remove('on'); $('list').classList.add('anim'); setTimeout(() => $('list').classList.remove('anim'), 700);
   $('q').value = d.text || ''; sel = 0; render(); $('q').focus(); $('q').select();
 });
 
@@ -230,5 +225,6 @@ let AC; const sfx = (f1, f2, d = .07, v = .035) => { if (!data.sounds) return; t
 // the circles split out of the pill only once the mouse really moves
 let mx = null;
 addEventListener('mousemove', e => { if (!mx) mx = [e.screenX, e.screenY]; else if (Math.hypot(e.screenX - mx[0], e.screenY - mx[1]) > 6) document.body.classList.add('peek'); });
+orca.on('cat', c => setCat(c));
 orca.on('open', () => { mx = null; chip = ''; more.clear(); $('q').placeholder = 'Spotlight Search'; document.body.classList.remove('out', 'peek'); cat = 'all'; hist = -1; render(); const cur = (data.pods || []).find(p => p.id === data.activeSpace); $('podchip').textContent = cur && data.pods.length > 1 ? cur.name : ''; sfx(520, 780); });
 function closeAnim() { sfx(560, 380, .06); document.body.classList.add('out'); setTimeout(() => orca.send('close'), 110); }

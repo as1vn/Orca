@@ -14,38 +14,44 @@ input:focus{border-color:rgba(255,255,255,.6);background:rgba(255,255,255,.2);tr
 @keyframes enter{from{opacity:0;transform:translate(-50%,-47%) scale(.97);filter:blur(10px)}}
 .hint{margin-top:18px;font-size:12.5px;color:rgba(255,255,255,.5);animation:hintIn .8s .6s both}kbd{padding:1px 6px;border:1px solid rgba(255,255,255,.25);border-radius:5px;font:inherit;font-size:11.5px}
 @keyframes hintIn{from{opacity:0;transform:translateY(4px)}}
+/* v3.6: the pill rises in */
+input{animation:rise .4s cubic-bezier(.22,1.25,.36,1) backwards}
+@keyframes rise{from{opacity:0;translate:0 16px;scale:.96}}
+/* v3.4.1: Spotlight pill */
+input,input:focus{border:0;border-radius:28px;background:rgba(34,34,40,.58);box-shadow:0 0 0 1px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.14),0 14px 44px rgba(10,10,40,.28);backdrop-filter:blur(36px) saturate(180%);font-size:19px}
+input:focus{background:rgba(34,34,40,.7);transform:none}
+#clock{font-size:76px;font-weight:200;letter-spacing:-2px;line-height:1}
+#greet{margin:6px 0 26px;font-size:17px;opacity:.75}
+#recent{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:22px}
+#recent a{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;padding:14px 8px;border-radius:18px;color:#fff;text-decoration:none;background:rgba(20,20,30,.34);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);transition:transform .25s cubic-bezier(.22,1.4,.36,1)}
+#recent a:hover{transform:translateY(-4px)}
+#recent i{font-style:normal;display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--accent,#3b6df6);font-weight:600}
+#recent b,#recent small{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;font-weight:500}
+#recent small{opacity:.55;font-size:11px}
 </style>
 <canvas id=c></canvas><video id=v muted loop autoplay playsinline></video><div id=veil></div>
-<div class=w><img class=logo src="icon.png" alt=""><input id=q autofocus placeholder="Search or enter address" autocomplete=off spellcheck=false><div class=hint>Press <kbd>Ctrl</kbd> <kbd>K</kbd> for Spotlight</div></div>
+<div class=w><div id=clock></div><div id=greet></div><input id=q autofocus placeholder="Search or enter address" autocomplete=off spellcheck=false><div id=recent></div><div class=hint>Press <kbd>Ctrl</kbd> <kbd>K</kbd> for Spotlight</div></div>
 <script>
 const $=id=>document.getElementById(id);
-const cv=$('c'),ctx=cv.getContext('2d');let W,H;
-function size(){W=innerWidth;H=innerHeight;cv.width=W;cv.height=H}
-addEventListener('resize',size);size();
+const cv=$('c');
 $('q').onkeydown=e=>{if(e.key!=='Enter')return;const s=$('q').value.trim();if(s)location.href='https://orca.invalid/search?q='+encodeURIComponent(s)};
-function waves(t){
-  ctx.fillStyle='#040404';ctx.fillRect(0,0,W,H);
-  const cols=[[14,14,15],[24,24,26],[38,38,41],[58,58,62],[88,88,94],[132,132,139],[190,190,196]],dg=Math.hypot(W,H),m=v=>Math.min(255,v)|0;
-  ctx.save();ctx.translate(W/2,H/2);ctx.rotate(.52);
-  cols.forEach((c,k)=>{
-    const off=(k-2.6)*dg*.15,amp=dg*(.03+k*.004),fr=6+k*.35;
-    ctx.beginPath();ctx.moveTo(-dg,off+dg*2);
-    for(let x=-dg;x<=dg;x+=22)ctx.lineTo(x,off+Math.sin(x/dg*fr+t*.45+k*.7)*amp+Math.sin(x/dg*fr*2.3-t*.3+k)*amp*.25);
-    ctx.lineTo(dg,off+dg*2);ctx.closePath();
-    const g=ctx.createLinearGradient(0,off-amp,0,off+dg*.28);
-    g.addColorStop(0,`rgb(${c[0]*.55|0},${c[1]*.55|0},${c[2]*.55|0})`);g.addColorStop(.35,`rgb(${c[0]},${c[1]},${c[2]})`);
-    g.addColorStop(1,`rgb(${m(c[0]*1.25)},${m(c[1]*1.25)},${m(c[2]*1.25)})`);
-    ctx.fillStyle=g;ctx.fill();ctx.strokeStyle='rgba(255,255,255,'+(.1+k*.03)+')';ctx.lineWidth=1.4;ctx.stroke();
-  });
-  ctx.restore();
+const SKY=[[5,'Good morning','#2b2a63','#c96f6a','#f2b880'],[11,'Good afternoon','#16467f','#3f87b8','#9fc9d6'],[17,'Good evening','#1c1747','#7a3f74','#d9785a'],[21,'Good night','#05060f','#121a3a','#27315c']];
+function tick(){
+  const d=new Date(),p=[...SKY].reverse().find(x=>d.getHours()>=x[0])||SKY[3];
+  $('clock').textContent=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});$('greet').textContent=p[1];
+  document.documentElement.style.setProperty('--sky',`linear-gradient(170deg,${p[2]},${p[3]} 62%,${p[4]})`);
 }
-const reduce=false;
-let last=0;function loop(now){if(!reduce)requestAnimationFrame(loop);if(now-last<33)return;last=now;waves(now/1000)}
+tick();setInterval(tick,10000);
+(async()=>{const x=window.orcaNewtab&&orcaNewtab.extra&&await orcaNewtab.extra();if(!x)return;
+  document.documentElement.style.setProperty('--accent',x.accent);
+  for(const r of x.recent){const a=document.createElement('a'),i=document.createElement('i'),b=document.createElement('b'),m=document.createElement('small');
+    a.href=r.url;i.textContent=r.host[0].toUpperCase();b.textContent=r.title;m.textContent=r.host;a.append(i,b,m);$('recent').append(a)}
+})();
 (async()=>{
   try{const r=window.orcaNewtab&&await orcaNewtab.get();
     if(r&&r.bg==='custom'&&r.img){cv.style.display='none';document.body.style.background=`url(${r.img}) center/cover no-repeat`;return}
     if(r&&r.bg==='video'&&r.video){cv.style.display='none';const v=$('v');v.src=r.video;v.style.display='block';v.play().catch(()=>{});return}
   }catch{}
-  requestAnimationFrame(loop);
+  cv.style.display='none';document.body.style.background='var(--sky)';document.body.style.transition='background 1s';
 })();
 </script>

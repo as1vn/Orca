@@ -102,3 +102,19 @@ body.og .sw i::after{box-shadow:inset 0 -2px 3px rgba(255,90,190,.35),inset 0 -5
 body.spot .sbonly{display:none!important}
 #sq{width:100%;height:36px;margin:2px 0 10px;padding:0 14px;border:0;border-radius:999px;background:var(--field);color:var(--fg);font-size:13px;outline:none;box-shadow:inset 0 1px 3px rgba(0,0,0,.16),inset 0 0 0 1px var(--edge);transition:box-shadow .2s}
 #sq:focus{box-shadow:inset 0 1px 3px rgba(0,0,0,.16),inset 0 0 0 1.5px var(--fg2)}#sq::placeholder{color:var(--fg3)}
+
+/* v3.4.1: same glass, edges and pill fields as Spotlight (settings, history, bookmarks, downloads) */
+:root{--bg:#17171b;--glass:rgba(34,34,40,.58);--edge:rgba(255,255,255,.16);--top:rgba(255,255,255,.14);--field:rgba(255,255,255,.1);--selbg:rgba(255,255,255,.14);--shadow:0 14px 44px rgba(10,10,40,.28),0 3px 10px rgba(10,10,40,.12)}
+@media(prefers-color-scheme:light){:root{--bg:#eceef3;--glass:rgba(255,255,255,.62);--edge:rgba(0,0,0,.09);--top:rgba(255,255,255,.9);--field:rgba(0,0,0,.055);--selbg:rgba(0,0,0,.075)}}
+*{font-family:"Orca Inter","Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+input:not([type]),input[type=text],input[type=search],input[type=url],input[type=password]{border-radius:999px;border:0;box-shadow:inset 0 0 0 1px var(--edge);background-color:var(--field)}
+input:not([type]):focus,input[type=text]:focus,input[type=search]:focus,input[type=url]:focus,input[type=password]:focus{outline:0;box-shadow:inset 0 0 0 1px var(--fg3),0 0 0 3px var(--field)}
+
+/* v3.6: light motion, transform and opacity only */
+body>*:not(script):not(.toast){animation:pageIn .32s cubic-bezier(.22,1,.36,1) backwards}
+@keyframes pageIn{from{opacity:0;translate:0 10px}}
+button{transition:transform .2s cubic-bezier(.22,1.4,.36,1),background-color .15s}
+button:active{transform:scale(.95)}
+.row{border-radius:14px;transition:background-color .15s}
+.row:hover{background-color:var(--field)}
+::-webkit-scrollbar{width:10px}::-webkit-scrollbar-thumb{background:var(--selbg);border-radius:99px;border:3px solid transparent;background-clip:padding-box}

@@ -5,6 +5,9 @@ const MAX = '<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" r
 const RESTORE = '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15V7a2 2 0 0 1 2-2h8"/></svg>';
 $('max').innerHTML = MAX;
 if (role === 'cluster') {
+  $('bk').onclick = () => orca.send('back');
+  $('fw').onclick = () => orca.send('forward');
+  orca.on('nav', n => { $('bk').disabled = !n.back; $('fw').disabled = !n.forward; });
   $('min').onclick = () => orca.send('min');
   $('max').onclick = () => orca.send('max');
   $('close').onclick = () => orca.send('close');

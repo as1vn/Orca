@@ -14,5 +14,5 @@ body.light #snap{filter:blur(24px) saturate(140%) brightness(1)}
 #snap.on{opacity:1}
 
 :root{--solid:#26262d}body.light{--solid:#fff}
-body.fx-off *{backdrop-filter:none!important;animation:none!important}
+body.fx-off *{backdrop-filter:none!important}
 body.fx-off #bar,body.fx-off #box,body.fx-off #btns button{background:var(--solid)}

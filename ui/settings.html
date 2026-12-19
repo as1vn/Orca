@@ -50,6 +50,14 @@
     <div class="row"><div><b>New tab background</b><small>Waves, your own picture, or a looping video (try a free orca clip from Pexels or Pixabay).</small></div>
       <div class="colorctl"><div class="seg" data-key="newtabBg"><button data-v="waves">Waves</button><button data-v="custom">Image</button><button data-v="video">Video</button></div><button class="btn" id="pickNewtab">Choose…</button></div></div>
   </div>
+  <div class="card">
+    <div class="row"><div><b>Tab pill</b><small>The black capsule at the top with your current tab. Hover it to see every tab.</small></div>
+      <select data-key="islandMode"><option value="always">Always visible</option><option value="hover">Only on hover</option><option value="off">Off</option></select></div>
+    <div class="row"><div><b>Pod dock</b><small>Where the pod switcher sits. Hover the edge to open it.</small></div>
+      <select data-key="podDock"><option value="left">Left</option><option value="right">Right</option><option value="bottom">Bottom</option><option value="off">Off</option></select></div>
+    <div class="row"><div><b>Dock at rest</b><small>What you see until you hover the edge.</small></div>
+      <select data-key="podIdle"><option value="dots">A thin strip of dots</option><option value="hidden">Hidden</option></select></div>
+  </div>
 </section>
 
 <section id="browsing">
@@ -117,6 +125,7 @@
   <div class="card"><div class="row"><div><b>Receipts</b><small>Keeps an encrypted copy of forms you submit. Skips fields that look like passwords or cards.</small></div><label class="sw"><input type="checkbox" data-key="xReceipts"><i></i></label></div>
 <div class="row"><div><b>Unlose</b><small>Brings back long text after a crash or reload.</small></div><label class="sw"><input type="checkbox" data-key="xUnlose"><i></i></label></div>
 <div class="row"><div><b>Trails</b><small>Remembers which page led you to which.</small></div><label class="sw"><input type="checkbox" data-key="xTrails"><i></i></label></div>
+<div class="row"><div><b>HTTPS first</b><small>Opens http links as https when the site supports it, and falls back if it doesn’t.</small></div><label class="sw"><input type="checkbox" data-key="httpsFirst"><i></i></label></div>
 <div class="row"><div><b>Freeze page</b><small>Save a page for offline reading: Ctrl+L, then “Freeze this page”.</small></div><label class="sw"><input type="checkbox" data-key="xFreeze"><i></i></label></div>
 <div class="row"><div><b>Download memory</b><small>Warns you about repeat downloads and remembers where files came from.</small></div><label class="sw"><input type="checkbox" data-key="xDownloads"><i></i></label></div>
 <div class="row"><div><b>Fine print</b><small>Points out renewals, trials and pre-ticked boxes. A hint, not a guarantee.</small></div><label class="sw"><input type="checkbox" data-key="xFinePrint"><i></i></label></div>

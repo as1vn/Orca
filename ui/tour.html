@@ -13,11 +13,11 @@ button{transition:transform .1s,filter .12s}button:hover{filter:brightness(1.08)
 <script>
 const tour = [
   ['Welcome to Orca', [['Pods', 'separate spaces for your tabs. Switch with Ctrl+1–9.'], ['Glance', 'Alt+click a link to peek at it.'], ['Dive', 'block distracting sites while you focus.']]],
-  ['Your address bar', [['Spotlight', 'press Ctrl+K or Ctrl+L to search, jump between tabs, switch pods and run actions.'], ['Full page', 'no sidebar or toolbar, so websites get the whole window.'], ['Shortcuts', 'the full list is in Settings → Shortcuts.']]],
+  ['Your address bar', [['Spotlight', 'press Ctrl+K or Ctrl+L. Move the mouse for categories, or press Ctrl+1–4.'], ['Full page', 'no sidebar or toolbar, so websites get the whole window.'], ['Shortcuts', 'the full list is in Settings → Shortcuts.']]],
   ['Orca keeps the receipts', [['Receipts and Unlose', 'keep what you submit and rescue what you type.'], ['Trails and Download memory', 'remember where pages and files came from.'], ['Freeze page', 'save a page to read offline.']]],
   ['You’re in control', [['Fine print and Data meter', 'spot renewal terms and estimate your data use.'], ['All optional', 'these extras are off until you switch them on in Settings → Extras.']]]
 ];
-const news = [['What’s new in Orca', [['Orca Hunt, fixed', 'fish face the right way, the orca stays out of your view, and the fish round is fairer.'], ['Pod indicator', 'hover the top edge to see your current pod next to the window buttons.'], ['Cleaner inside', 'the old sidebar is gone, and Orcword’s lock now has its own tests.']]]];
+const news = [['What’s new in Orca 3.12', [['Always-on tab pill', 'a small capsule with your current tab. Hover it to open the full bar. Change it in Settings → Appearance.'], ['Pod dock', 'pods now live on the edge of the window like the Mac Dock: hover to open, left, right or bottom.'], ['Screenshots and HTTPS first', 'Ctrl+K, then “Screenshot”. Plain http links open securely when they can.']]]];
 const pages = location.hash === '#new' ? news : tour;
 let i = 0;
 const show = () => {

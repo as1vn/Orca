@@ -75,7 +75,10 @@ function load() {
   S.split = null;
 }
 let saveT, setSaveT;
-function save() { clearTimeout(saveT); saveT = setTimeout(() => fs.writeFile(STATE_FILE, JSON.stringify(S), () => {}), 300); }
+let lastSaved = '';
+function writeState() { saveT = null; const data = JSON.stringify(S); if (data !== lastSaved) { lastSaved = data; fs.writeFile(STATE_FILE, data, () => {}); } }
+function save() { if (!saveT) saveT = setTimeout(writeState, 3000); }
+app.on('will-quit', () => { if (saveT) { clearTimeout(saveT); saveT = null; try { fs.writeFileSync(STATE_FILE, JSON.stringify(S)); } catch {} } });
 function saveSettings() { clearTimeout(setSaveT); setSaveT = setTimeout(() => fs.writeFile(SETTINGS_FILE, JSON.stringify(settings), () => {}), 250); }
 function uis() {
   const a = [];
@@ -85,7 +88,8 @@ function uis() {
 }
 const activeUI = () => (peekOpen && peek && !peek.webContents.isDestroyed() ? peek.webContents : win.webContents);
 let pushT = null;
-function push() { if (pushT) return; pushT = setTimeout(() => { pushT = null; doPush(); }, 30); }
+let pushedAt = 0;
+function push() { if (pushT) return; pushT = setTimeout(() => { pushT = null; pushedAt = Date.now(); doPush(); }, Math.max(30, 250 - (Date.now() - pushedAt))); }
 function doPush() {
   if (!win || win.isDestroyed()) return;
   const live = {};
@@ -143,6 +147,7 @@ function ensureView(tab) {
   if (part) setupSession(session.fromPartition(part));
   try { view.setBorderRadius(10); } catch {}
   const wc = view.webContents;
+  const saved = tabHistory.get(tab); tabHistory.delete(tab);
   wc.setUserAgent(wc.getUserAgent().replace(/\sElectron\/\S+/, '').replace(/\sorca\/\S+/i, ''));
   wc.setWindowOpenHandler(({ url, features, disposition }) => {
     // real popups (Google / Microsoft sign-in) keep window.opener; normal links become tabs
@@ -155,8 +160,8 @@ function ensureView(tab) {
       wc.loadURL(normalize(new URL(url).searchParams.get('q') || '')).catch(() => {});
     }
   });
-  wc.on('page-title-updated', (_, title) => { tab.title = title; const h = S.history.find(x => x.url === tab.url); if (h) h.title = title; push(); });
-  wc.on('page-favicon-updated', (_, f) => { tab.favicon = f[0]; const h = S.history.find(x => x.url === tab.url); if (h) h.favicon = f[0]; push(); });
+  wc.on('page-title-updated', (_, title) => { if (tab.title === title) return; tab.title = title; const h = S.history.find(x => x.url === tab.url); if (h) h.title = title; push(); });
+  wc.on('page-favicon-updated', (_, f) => { const best = f.find(u => /apple-touch|icon-?(180|192|256|512)|android-chrome/i.test(u)) || f.find(u => /\.(png|svg)(\?|$)/i.test(u)) || f[0]; f = [best]; tab.favicon = f[0]; const h = S.history.find(x => x.url === tab.url); if (h) h.favicon = f[0]; push(); });
   wc.on('did-navigate', (_, url) => { if (!url.startsWith('data:')) { tab.url = url; addHistory(url, '', tab.spaceId); push(); } });
   wc.on('did-navigate-in-page', (_, url, isMain) => { if (isMain) { tab.url = url; push(); } });
   wc.on('did-start-loading', push);
@@ -178,7 +183,9 @@ function ensureView(tab) {
   view.setVisible(false);
   views.set(tab.id, view);
   raiseChrome();
-  wc.loadURL(tab.url || NEWTAB).catch(() => {});
+  // a sleeping tab wakes with its back / forward history and scroll position
+  if (saved && saved.entries[saved.index]?.url === tab.url) wc.navigationHistory.restore(saved).catch(() => wc.loadURL(tab.url).catch(() => {}));
+  else wc.loadURL(tab.url || NEWTAB).catch(() => {});
   return view;
 }
 function destroyView(id) {
@@ -481,7 +488,7 @@ setInterval(() => {
   if (!settings.hideControls) { if (!ctrlShown) { ctrlShown = true; syncOverlay(); } return; }
   const p = screen.getCursorScreenPoint(), b = win.getContentBounds();
   const rx = p.x - b.x, ry = p.y - b.y;
-  const inCluster = rx >= b.width - 148 && ry <= 46;
+  const inCluster = rx >= b.width - CL_W && ry <= 46;
   const inTop = win.isFocused() && rx >= 0 && rx < b.width && ry >= -8 && (ry <= 8 || (ctrlShown && inCluster));
   if (inTop) {
     if (ctrlLeaveT) { clearTimeout(ctrlLeaveT); ctrlLeaveT = null; }
@@ -821,7 +828,7 @@ function openCmd(mode) {
   cmdV.setVisible(true);
   cmdOpen = true;
   sendOv(cmdV, 'open', {
-    mode, dark: isDark(), fx: settings.effects, engine: ENGINE_NAMES[settings.searchEngine] || 'Google',
+    mode, dark: isDark(), fx: settings.effects, calm: !!settings.reduceMotion, engine: ENGINE_NAMES[settings.searchEngine] || 'Google',
     text: mode === 'current' && cur && !isInternal(cur.url) ? cur.url : '',
     tabs: S.tabs.filter(t => t.url !== NEWTAB).map(t => ({ id: t.id, kind: t.kind, title: t.title, url: t.url.startsWith(SETTINGS_URL) ? 'orca://settings' : t.url.startsWith(HISTORY_URL) ? 'orca://history' : t.url, favicon: t.favicon, space: t.kind === 'fav' ? 'Favourites' : spaceName(t.spaceId) })),
     history: S.history.filter(h => (h.space || S.spaces[0].id) === S.activeSpace).slice(0, 200).map(h => ({ url: h.url, title: h.title })),
@@ -911,6 +918,10 @@ ipcMain.on('ov', (e, name, p) => {
   const from = v => alive(v) && e.sender === v.webContents;
   if (from(cmdV)) {
     if (name === 'close') return closeCmd();
+    if (name === 'closetab') { // the X on a favicon: close the page but keep Spotlight open
+      if (findTab(String(p))) { closeTab(String(p)); win.contentView.addChildView(cmdV); raiseChrome(); cmdV.webContents.focus(); sendSnap(cmdV); }
+      return;
+    }
     if (name === 'submit' && p) {
       const mode = p.mode;
       closeCmd();
@@ -944,7 +955,7 @@ ipcMain.on('orca:glance', (e, url) => { if ([...views.values()].some(v => v.webC
 
 // ---------- custom window chrome: drag strip + hover-reveal controls ----------
 let stripV = null, clusterV = null, dragging = null, clHideT = null;
-const CL_W = 330, CL_H = 46, STRIP_H = 6;
+const CL_W = 410, CL_H = 46, STRIP_H = 6;
 const clusterWanted = () => !settings.hideControls || ctrlShown;
 const stripWanted = () => settings.hideControls || settings.autoHideSidebar;
 function chromeRects() {
@@ -960,7 +971,7 @@ function syncChrome() {
     stripV.setBounds(r.strip); stripV.setVisible(true);
   } else if (alive(stripV)) stripV.setVisible(false);
   if (clusterWanted()) {
-    if (!alive(clusterV)) clusterV = makeOverlay('chrome.html', 'cluster');
+    if (!alive(clusterV)) { clusterV = makeOverlay('chrome.html', 'cluster'); clusterV.webContents.once('did-finish-load', () => push()); }
     clearTimeout(clHideT);
     win.contentView.addChildView(clusterV);
     clusterV.setBounds(r.cluster); clusterV.setVisible(true);
@@ -988,14 +999,17 @@ ipcMain.on('ov', (e, name) => {
   if (name === 'min') win.minimize();
   else if (name === 'max') { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
   else if (name === 'close') win.close();
-  else if (name === 'dragstart') { const c = screen.getCursorScreenPoint(), [wx, wy] = win.getPosition(); dragging = { sx: c.x, sy: c.y, wx, wy }; }
+  else if (name === 'back') activeWC()?.navigationHistory.goBack();
+  else if (name === 'forward') activeWC()?.navigationHistory.goForward();
+  else if (name === 'dragstart') { const c = screen.getCursorScreenPoint(), [wx, wy] = win.getPosition(); dragging = { sx: c.x, sy: c.y, wx, wy }; if (!dragT) dragT = setInterval(dragStep, 8); }
   else if (name === 'dragend') dragging = null;
 });
-setInterval(() => {
-  if (!dragging || !win || win.isDestroyed() || win.isMaximized()) return;
+let dragT = null;
+function dragStep() {
+  if (!dragging || !win || win.isDestroyed() || win.isMaximized()) { clearInterval(dragT); dragT = null; return; }
   const c = screen.getCursorScreenPoint();
   win.setPosition(dragging.wx + c.x - dragging.sx, dragging.wy + c.y - dragging.sy);
-}, 8);
+}
 
 function openHistory() {
   const t = S.tabs.find(x => (x.url || '').includes('/ui/history.html'));
@@ -1802,24 +1816,46 @@ function googleChrome(ses) {
 const _setupSessionGc = setupSession;
 setupSession = ses => { const fresh = !allSessions.has(ses); _setupSessionGc(ses); if (fresh) googleChrome(ses); };
 // ---------- low-memory mode: sleep idle tabs, lighter Chromium ----------
-const sleepingAt = new WeakMap();
+const sleepingAt = new WeakMap(), tabHistory = new WeakMap(), dozing = new Set();
+// low-memory: 4-6 GB machines keep only a few pages loaded
+const LOW_MEM = require('os').totalmem() <= 6 * 1024 ** 3 || !!process.env.ORCA_LOWMEM;
+Object.assign(DEFAULTS, { liveTabs: LOW_MEM ? 3 : 0 });
+const busy = wc => wc.isDestroyed() || wc.isCurrentlyAudible() || wc.isLoading() || wc.isDevToolsOpened();
+const TYPED = `[...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]),textarea')].some(e => e.value !== e.defaultValue) || !!document.activeElement?.isContentEditable`;
+// never unload a page that is playing, loading, or holding something you typed
+async function sleepTab(t) {
+  const wc = views.get(t.id)?.webContents;
+  if (!wc || busy(wc) || dozing.has(t.id)) return;
+  dozing.add(t.id);
+  try {
+    const typed = !/\/ui\/(settings|history|downloads|bookmarks|tour|offline)\.html/.test(wc.getURL()) && await Promise.race([wc.executeJavaScript(TYPED), new Promise(r => setTimeout(r, 1500, true))]);
+    if (typed || busy(wc) || visibleIds().includes(t.id) || views.get(t.id)?.webContents !== wc) return;
+    const h = wc.navigationHistory;
+    tabHistory.set(t, { entries: h.getAllEntries(), index: h.getActiveIndex() });
+    sleepingAt.set(t, Date.now()); destroyView(t.id); push();
+  } catch {} finally { dozing.delete(t.id); }
+}
+async function trimTabs() {
+  if (!settings.liveTabs || !win || win.isDestroyed()) return;
+  const vis = visibleIds();
+  const idle = [...views.keys()].filter(id => !vis.includes(id)).map(findTab).filter(Boolean).sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0));
+  for (const t of idle.slice(Math.max(0, settings.liveTabs - vis.length))) await sleepTab(t);
+}
 Object.assign(DEFAULTS, { sleepMinutes: 30 });
 function sleepCheck() {
   const mins = settings.sleepMinutes == null ? 30 : settings.sleepMinutes;
   if (!mins || !win) return;
   const limit = mins * 60000, now = Date.now(), vis = visibleIds();
-  let changed = false;
   for (const t of S.tabs) {
-    if (vis.includes(t.id) || isInternal(t.url)) continue;
+    if (vis.includes(t.id)) continue;
     const v = views.get(t.id); if (!v || v.webContents.isDestroyed()) continue;
     const wc = v.webContents;
     if (wc.isCurrentlyAudible() || wc.isLoading() || wc.isDevToolsOpened() || now - (t.lastActive || now) < limit) continue;
-    sleepingAt.set(t, now); destroyView(t.id); changed = true;
+    sleepTab(t);
   }
-  if (changed) push();
 }
 setInterval(sleepCheck, 60 * 1000);
-if (require('os').totalmem() <= 6 * 1024 ** 3) app.commandLine.appendSwitch('process-per-site');
+if (LOW_MEM) app.commandLine.appendSwitch('process-per-site');
 
 Object.assign(DEFAULTS, { urlStyle: 'sidebar' });
 
@@ -1918,8 +1954,40 @@ runAction = name => {
 const _cmdActionsP = cmdActions;
 cmdActions = () => [..._cmdActionsP(), { name: 'back', label: 'Go back', hint: 'Alt+←' }, { name: 'forward', label: 'Go forward', hint: 'Alt+→' }, { name: 'reload', label: 'Reload page', hint: 'Ctrl+R' }, { name: 'cleanlink', label: 'Copy clean link (no trackers)', hint: '' }];
 
+// ---------- screenshots and HTTPS first (3.11) ----------
+Object.assign(DEFAULTS, { httpsFirst: true });
+async function shot(save) {
+  const wc = activeWC(); if (!wc) return toast('Open a page first');
+  try {
+    const img = await wc.capturePage(), { clipboard, nativeImage } = require('electron');
+    if (!save) { clipboard.writeImage(img); return toast('Screenshot copied'); }
+    const dirP = app.getPath('pictures'), f = path.join(dirP, 'Orca ' + new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-') + '.png');
+    fs.mkdirSync(dirP, { recursive: true }); fs.writeFileSync(f, img.toPNG()); shell.showItemInFolder(f); toast('Screenshot saved to Pictures');
+  } catch { toast('Couldn’t take a screenshot'); }
+}
+EXTRA_ACTIONS.shot = () => shot(false);
+EXTRA_ACTIONS.shotsave = () => shot(true);
+const _cmdActionsSh = cmdActions;
+cmdActions = () => [..._cmdActionsSh(), { name: 'shot', label: 'Screenshot: copy this page', hint: '' }, { name: 'shotsave', label: 'Screenshot: save to Pictures', hint: '' }];
+const upgraded = new Map(); // https url we tried -> original http url
+const _pageExtrasH = pageExtras;
+pageExtras = (wc, tab) => {
+  _pageExtrasH(wc, tab);
+  const up = (e, url) => {
+    if (settings.httpsFirst === false || !/^http:\/\//i.test(url)) return;
+    let u; try { u = new URL(url); } catch { return; }
+    if (/^(localhost|.*\.local|.*\.localhost)$/i.test(u.hostname) || /^[\d.]+$/.test(u.hostname) || u.hostname.includes(':') || u.port) return;
+    e.preventDefault(); const https = 'https://' + url.slice(7); upgraded.set(https, url); wc.loadURL(https).catch(() => {});
+  };
+  wc.on('will-navigate', up); wc.on('will-redirect', up);
+  wc.on('did-fail-load', (_e, code, _d, url, isMain) => {
+    if (!isMain || code === -3 || !upgraded.has(url)) return;
+    const back = upgraded.get(url); upgraded.delete(url); toast('This site has no secure version, opening it as http'); wc.loadURL(back).catch(() => {});
+  });
+};
+
 // ---------- offline game, lighter startup ----------
-app.commandLine.appendSwitch('disable-features', 'Translate,MediaRouter,OptimizationHints');
+app.commandLine.appendSwitch('disable-features', 'Translate,MediaRouter,OptimizationHints,SpareRendererForSitePerProcess');
 const OFFLINE_URL = require('url').pathToFileURL(path.join(__dirname, 'ui', 'offline.html')).href;
 const _pageExtrasO = pageExtras;
 pageExtras = (wc, tab) => {
@@ -2006,7 +2074,7 @@ cmdActions = () => [{ name: 'podedit', label: 'Edit this pod…', hint: '' }, { 
 
 // ---------- startup timing and the smoke test (npm test) ----------
 app.on('browser-window-created', (e, w) => w.once('ready-to-show', () => { global.__readyMs = global.__readyMs || Math.round(process.uptime() * 1000); }));
-if (process.argv.includes('--smoke')) app.whenReady().then(() => setTimeout(() => require('./test/smoke.js')({ app, win: () => win, S, settings: () => settings, newTab, openCmd, closeCmd, runAction, activeWC, cmdV: () => cmdV, cmdOpen: () => cmdOpen, openSettings, TOUR_URL, OFFLINE_URL, findTab, closeTab, toast }), 3500));
+if (process.argv.includes('--smoke')) app.whenReady().then(() => setTimeout(() => require('./test/smoke.js')({ app, win: () => win, S, settings: () => settings, newTab, activate: id => activate(id), openCmd, closeCmd, runAction, activeWC, reapOverlays: () => reapOverlays(), trimTabs: () => trimTabs(), napAll: () => napAll(), pointer: (x, y) => { pointer(x, y); podsPointer(x, y); }, podsV: () => podsV, isleV: () => isleV, isleS: () => isleS, podsS: () => podsS, showPods: h => showPods(h), setFocus: m => setFocus(m), views, cmdV: () => cmdV, cmdOpen: () => cmdOpen, openSettings, TOUR_URL, OFFLINE_URL, findTab, closeTab, toast }), 3500));
 
 // ---------- Orcword master password: a second lock on top of Windows encryption (see lib/orcword-lock.js) ----------
 const pwl = require('./lib/orcword-lock.js')({ file: path.join(DATA_DIR, 'orcword-lock.json') });
@@ -2116,6 +2184,251 @@ doPush = function () { _doPushHud.apply(this, arguments); loadBar(); };
 
 // say where you landed when switching pods or cycling tabs
 const _switchSpaceHud = switchSpace;
-switchSpace = id => { const moved = id !== S.activeSpace; _switchSpaceHud(id); const p = S.spaces.find(s => s.id === id); if (moved && p) toast(p.name); };
+switchSpace = id => { const moved = id !== S.activeSpace; _switchSpaceHud(id); const p = S.spaces.find(s => s.id === id); if (moved && p && settings.podDock === 'off') toast(p.name); };
 const _cycleHud = cycle;
 cycle = dir => { _cycleHud(dir); const t = findTab(S.activeTab); if (t && spaceTabs().length > 1) toast(String(t.title || t.url).slice(0, 60)); };
+
+// grey out the back / forward arrows when there is nowhere to go
+const _doPushNav = doPush;
+doPush = function () { _doPushNav.apply(this, arguments); const h = activeWC()?.navigationHistory; sendOv(clusterV, 'nav', { back: !!h && h.canGoBack(), forward: !!h && h.canGoForward() }); };
+
+// ---------- memory: cap loaded tabs, and free hidden overlays (each one is its own process) ----------
+let trimT = null;
+const _doPushMem = doPush;
+doPush = function () { _doPushMem.apply(this, arguments); clearTimeout(trimT); trimT = setTimeout(trimTabs, 1500); };
+const hiddenFor = new WeakMap();
+function reapOverlays() {
+  const idle = v => {
+    if (!alive(v) || v.getVisible()) { if (v) hiddenFor.delete(v); return false; }
+    const n = (hiddenFor.get(v) || 0) + 1; hiddenFor.set(v, n); return n >= 3;
+  };
+  const drop = v => { try { win.contentView.removeChildView(v); v.webContents.close(); } catch {} return null; };
+  if (idle(cmdV)) cmdV = drop(cmdV);
+  if (idle(findV)) findV = drop(findV);
+  if (idle(toastV)) toastV = drop(toastV);
+  if (idle(barV)) barV = drop(barV);
+}
+setInterval(() => reapOverlays(), 20000);
+
+// minimised for a few minutes: unload everything except what is on screen
+let awayT = null;
+async function napAll() { for (const id of [...views.keys()]) { const t = findTab(id); if (t && !visibleIds().includes(id)) await sleepTab(t); } }
+app.on('browser-window-created', (e, w) => {
+  w.on('minimize', () => { if (w === win) { clearTimeout(awayT); awayT = setTimeout(napAll, 3 * 60000); } });
+  w.on('restore', () => { if (w === win) clearTimeout(awayT); });
+});
+
+// ---------- v3.7: pod colour, continue cards, focus mode, splash ----------
+const podColor = () => (S.spaces.find(s => s.id === S.activeSpace) || {}).color || '#3b6df6';
+const _sendOvPod = sendOv;
+sendOv = (v, ch, ...a) => {
+  if (ch === 'open' && a[0] && typeof a[0] === 'object') a[0].accent = podColor();
+  if (ch === 'toast' || ch === 'load') _sendOvPod(v, 'accent', podColor());
+  return _sendOvPod(v, ch, ...a);
+};
+ipcMain.handle('newtab:extra', e => {
+  if (!fromNewtab(e)) return null;
+  const seen = new Set(), recent = [];
+  for (const h of [...S.history].sort((a, b) => (b.at || b.time || b.ts || 0) - (a.at || a.time || a.ts || 0))) {
+    if (h.spaceId !== S.activeSpace || !/^https?:/.test(h.url)) continue;
+    const host = new URL(h.url).hostname.replace(/^www\./, '');
+    if (seen.has(host)) continue;
+    seen.add(host); recent.push({ url: h.url, title: h.title || host, host });
+    if (recent.length === 4) break;
+  }
+  return { accent: podColor(), recent };
+});
+
+Object.assign(DEFAULTS, { focusUntil: 0, focusSites: ['tiktok.com', 'instagram.com', 'facebook.com', 'x.com', 'twitter.com', 'snapchat.com', 'youtube.com', 'reddit.com'] });
+const FOCUS_PAGE = require('url').pathToFileURL(path.join(__dirname, 'ui', 'focus.html')).href;
+const focusHost = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.hostname.replace(/^www\./, '') : ''; } catch { return ''; } };
+const paused = u => { const h = focusHost(u); return !!h && Date.now() < settings.focusUntil && settings.focusSites.some(s => h === s || h.endsWith('.' + s)); };
+const hold = (wc, url) => setImmediate(() => { if (!wc.isDestroyed() && paused(url)) wc.loadURL(FOCUS_PAGE + '?end=' + settings.focusUntil + '&u=' + encodeURIComponent(url)).catch(() => {}); });
+app.on('web-contents-created', (e, wc) => {
+  wc.on('did-start-navigation', d => { if (d.isMainFrame && paused(d.url)) hold(wc, d.url); });
+  wc.on('did-navigate-in-page', (ev, url, isMain) => { if (isMain && paused(url)) hold(wc, url); });
+});
+let focusT = null;
+function setFocus(mins) {
+  settings.focusUntil = mins ? Date.now() + mins * 60000 : 0; saveSettings();
+  clearTimeout(focusT); if (mins) focusT = setTimeout(() => { setFocus(0); toast('Focus session done'); }, mins * 60000);
+  for (const [, v] of views) {
+    const wc = v.webContents; if (wc.isDestroyed()) continue;
+    const url = wc.getURL();
+    if (mins && paused(url)) hold(wc, url);
+    else if (!mins && url.startsWith(FOCUS_PAGE)) wc.loadURL(new URL(url).searchParams.get('u')).catch(() => {});
+  }
+}
+const _cmdActionsFocus = cmdActions;
+cmdActions = () => [..._cmdActionsFocus(), ...(Date.now() < settings.focusUntil ? [{ name: 'focus:0', label: 'End focus mode', hint: '' }]
+  : [{ name: 'focus:25', label: 'Focus for 25 minutes', hint: '' }, { name: 'focus:50', label: 'Focus for 50 minutes', hint: '' }]),
+  { name: 'focus:site', label: 'Add or remove this site from focus list', hint: '' }];
+const _runActionFocus = runAction;
+runAction = name => {
+  if (name === 'focus:site') {
+    const wc = activeWC(), h = wc && focusHost(wc.getURL()); if (!h) return toast('Open a website first');
+    const had = settings.focusSites.includes(h);
+    settings.focusSites = had ? settings.focusSites.filter(s => s !== h) : [...settings.focusSites, h]; saveSettings();
+    return toast(h + (had ? ' removed from' : ' added to') + ' the focus list');
+  }
+  const m = /^focus:(\d+)$/.exec(name);
+  if (m) { setFocus(Number(m[1])); return toast(Number(m[1]) ? 'Focus mode on for ' + m[1] + ' minutes' : 'Focus mode off'); }
+  return _runActionFocus(name);
+};
+
+// a short logo wave over the window; it loads after the window shows, so startup isn't delayed
+let splashed = false;
+app.on('browser-window-created', (e, w) => w.once('ready-to-show', () => {
+  if (splashed || w !== win || settings.reduceMotion) return;
+  splashed = true;
+  const v = makeOverlay('splash.html'), [W, H] = w.getContentSize();
+  w.contentView.addChildView(v); v.setBounds({ x: 0, y: 0, width: W, height: H });
+  setTimeout(() => { try { w.contentView.removeChildView(v); v.webContents.close(); } catch {} }, 1400);
+}));
+
+// ---------- v3.8: the tab pill (top middle) and the hot corner (top left) ----------
+Object.assign(DEFAULTS, { island: true, hotCorner: true, podBar: true, islandMode: 'always', podDock: 'left', podIdle: 'dots' });
+let isleH = 104, isleS = 0, isleShrink = 0; // isleS: 0 hidden, 1 small capsule, 2 full bar
+const isleMode = () => ['always', 'hover', 'off'].includes(settings.islandMode) ? settings.islandMode : 'always';
+let isleV = null, isleOn = false, isleDwell = 0, isleAway = 0, cornerDwell = 0, cornerArmed = true, isleT = null;
+const isleTabs = () => S.tabs.filter(t => t.kind === 'fav' || t.spaceId === S.activeSpace);
+function fillIsle() {
+  const list = isleTabs(), W = win.getContentSize()[0], pw = Math.max(380, Math.min(520, W - 300));
+  isleV.setBounds(isleS === 2 || Date.now() < isleShrink ? { x: Math.round((W - pw) / 2) - 24, y: 0, width: pw + 48, height: isleH } : { x: Math.round((W - 270) / 2), y: 0, width: 270, height: 38 });
+  sendOv(isleV, 'tabs', { accent: podColor(), calm: !!settings.reduceMotion, lite: settings.effects === 'off', w: pw, tabs: list.map(t => { const wc = views.get(t.id)?.webContents; return { id: t.id, title: String(t.title || t.url || 'Tab'), icon: t.favicon || '', host: /^https?:/.test(t.url) ? new URL(t.url).hostname.replace(/^www\./, '') : '', active: t.id === S.activeTab, audible: !!wc?.isCurrentlyAudible(), muted: !!wc?.audioMuted }; }) });
+}
+function setIsle(s) {
+  if (s === isleS) return;
+  const was = isleS; isleS = s; isleOn = s === 2; isleAway = 0; isleDwell = 0; clearTimeout(isleT);
+  if (!s) { isleH = 104; if (alive(isleV)) { sendOv(isleV, 'show', 0); isleT = setTimeout(() => { if (alive(isleV) && !isleS) isleV.setVisible(false); }, 260); } return; }
+  if (!alive(isleV)) isleV = makeOverlay('island.html');
+  if (was === 2) { isleH = 104; isleShrink = Date.now() + 380; setTimeout(() => { if (alive(isleV) && isleS === 1) fillIsle(); }, 400); }
+  win.contentView.addChildView(isleV); fillIsle(); isleV.setVisible(true); sendOv(isleV, 'show', s);
+}
+const showIsle = () => setIsle(2), hideIsle = () => setIsle(0), calmIsle = () => setIsle(isleMode() === 'always' ? 1 : 0);
+// x, y are relative to the window's content; ticks are 100 ms apart
+function pointer(x, y) {
+  const W = win.getContentSize()[0], busyUi = cmdOpen || !!fsTab || !!dragging, mode = isleMode();
+  const corner = x >= 0 && x <= 6 && y >= 0 && y <= 6;
+  if (!corner) { cornerArmed = true; cornerDwell = 0; }
+  else if (settings.hotCorner && cornerArmed && !busyUi && ++cornerDwell >= 2) { cornerArmed = false; hideIsle(); openCmd('cmd'); sendOv(cmdV, 'cat', 'tabs'); }
+  if (busyUi || mode === 'off') { if (isleS) setIsle(0); return; }
+  if (isleS === 2) {
+    const b = isleV.getBounds(), over = x >= b.x - 16 && x <= b.x + b.width + 16 && y >= -8 && y <= b.height - 10;
+    if (over) isleAway = 0; else if (++isleAway >= 4) calmIsle();
+    return;
+  }
+  if (mode === 'always' && !isleS) setIsle(1);
+  const hot = y >= -3 && (isleS === 1 ? y <= 38 && Math.abs(x - W / 2) <= 118 : y <= 14 && Math.abs(x - W / 2) <= 150);
+  if (hot) { if (++isleDwell >= 2) setIsle(2); } else isleDwell = 0;
+}
+setInterval(() => {
+  if (!win || win.isDestroyed() || !win.isFocused()) { if (isleS === 2) calmIsle(); return; }
+  const p = screen.getCursorScreenPoint(), b = win.getContentBounds();
+  pointer(p.x - b.x, p.y - b.y);
+}, 100);
+ipcMain.on('ov', (e, name, p) => {
+  if (!alive(isleV) || e.sender !== isleV.webContents) return;
+  if (name === 'go' && findTab(String(p))) activate(String(p));
+  else if (name === 'shut' && findTab(String(p))) closeTab(String(p));
+  else if (name === 'size') { isleH = Math.max(104, Math.min(360, Number(p) || 104)); }
+  else if (name === 'mute') { const wc = views.get(String(p))?.webContents; if (wc) wc.audioMuted = !wc.audioMuted; }
+  else if (name === 'new') { hideIsle(); return openCmd('new'); }
+  if (isleS) { win.contentView.addChildView(isleV); fillIsle(); activeWC()?.focus(); }
+});
+const _doPushIsle = doPush;
+doPush = function () { _doPushIsle.apply(this, arguments); if (isleS && alive(isleV)) fillIsle(); };
+const _reapIsle = reapOverlays;
+let isleIdle = 0;
+reapOverlays = () => { _reapIsle(); if (!alive(isleV) || isleS) isleIdle = 0; else if (++isleIdle >= 3) { try { win.contentView.removeChildView(isleV); isleV.webContents.close(); } catch {} isleV = null; } };
+const _cmdActionsIsle = cmdActions;
+const VERSION_ACTION = { name: 'about', label: 'Orca version', hint: '' };
+cmdActions = () => [..._cmdActionsIsle(), VERSION_ACTION, { name: 'islandmode:always', label: 'Tab pill: always visible', hint: '' }, { name: 'islandmode:hover', label: 'Tab pill: only on hover', hint: '' }, { name: 'islandmode:off', label: 'Tab pill: turn off', hint: '' }, { name: 'hotcorner', label: (settings.hotCorner ? 'Turn off' : 'Turn on') + ' the top-left hot corner', hint: '' }];
+const _runActionIsle = runAction;
+runAction = name => {
+  if (name === 'about') return toast('Orca ' + app.getVersion());
+  if (name !== 'island' && name !== 'hotcorner') return _runActionIsle(name);
+  const k = name === 'island' ? 'island' : 'hotCorner'; settings[k] = !settings[k]; saveSettings(); if (!settings.island) hideIsle();
+};
+
+// ---------- v3.12: the pod dock (left / right / bottom, Mac-style) ----------
+const dockSide = () => ['left', 'right', 'bottom', 'off'].includes(settings.podDock) ? settings.podDock : 'left';
+const dockIdle = () => settings.podIdle === 'hidden' ? 'hidden' : 'dots';
+let podsV = null, podsS = 0, podsDwell = 0, podsAway = 0, podsT = null, podsHold = 0, podsMaking = false, podsShrink = 0, podsIdleN = 0; // podsS: 0 gone, 1 dots, 2 dock
+const dockLen = () => (S.spaces.length + 1) * 52 + 16;
+function dockBounds(state) {
+  const [W, H] = win.getContentSize(), side = dockSide(), vert = side !== 'bottom', n = S.spaces.length;
+  if (state === 1) { const len = Math.min(n * 16 + 14, vert ? H : W), t = 22; return vert ? { x: side === 'left' ? 0 : W - t, y: Math.round((H - len) / 2), width: t, height: len } : { x: Math.round((W - len) / 2), y: H - t, width: len, height: t }; }
+  const len = Math.min(dockLen() + 90, vert ? H : W);
+  if (vert) { const t = 92 + (podsMaking ? 280 : 140), h = podsMaking ? Math.min(Math.max(len, 230), H) : len; return { x: side === 'left' ? 0 : W - t, y: Math.round((H - h) / 2), width: t, height: h }; }
+  const t = 92 + (podsMaking ? 150 : 40), w = Math.min(Math.max(len, podsMaking ? 330 : 0), W); return { x: Math.round((W - w) / 2), y: H - t, width: w, height: t };
+}
+function fillDock() {
+  podsV.setBounds(dockBounds(podsS === 2 || Date.now() < podsShrink ? 2 : 1));
+  sendOv(podsV, 'dock', { side: dockSide(), creating: podsMaking, calm: !!settings.reduceMotion, lite: settings.effects === 'off', len: dockLen(),
+    pods: S.spaces.map(s => ({ id: s.id, name: s.name, color: s.color, icon: s.icon || '', active: s.id === S.activeSpace, n: S.tabs.filter(t => t.spaceId === s.id && t.kind !== 'fav').length })) });
+}
+function setDock(s) {
+  if (s === podsS || !win || win.isDestroyed()) return;
+  const was = podsS; podsS = s; podsAway = 0; podsDwell = 0; clearTimeout(podsT);
+  if (!s) { if (alive(podsV)) { sendOv(podsV, 'show', 0); podsT = setTimeout(() => { if (alive(podsV) && !podsS) podsV.setVisible(false); }, 260); } return; }
+  if (!alive(podsV)) podsV = makeOverlay('pods.html');
+  if (was === 2) { podsShrink = Date.now() + 380; setTimeout(() => { if (alive(podsV) && podsS === 1) fillDock(); }, 400); }
+  win.contentView.addChildView(podsV); fillDock(); podsV.setVisible(true); sendOv(podsV, 'show', s);
+}
+function showPods(holdMs) { if (holdMs) podsHold = Date.now() + holdMs; setDock(2); }
+function podsPointer(x, y) {
+  const [W, H] = win.getContentSize(), busyUi = cmdOpen || !!fsTab || !!dragging, side = dockSide(), idle = dockIdle();
+  if (busyUi || side === 'off') { if (podsS) { podsMaking = false; setDock(0); } return; }
+  if (podsS === 2) {
+    if (podsMaking || Date.now() < podsHold) return;
+    const b = podsV.getBounds(), L = 100;
+    const over = side === 'left' ? x <= L && y >= b.y - 10 && y <= b.y + b.height + 10 : side === 'right' ? x >= W - L && y >= b.y - 10 && y <= b.y + b.height + 10 : y >= H - L && x >= b.x - 10 && x <= b.x + b.width + 10;
+    if (over) podsAway = 0; else if (++podsAway >= 4) setDock(idle === 'dots' ? 1 : 0);
+    return;
+  }
+  if (idle === 'dots' && !podsS) setDock(1);
+  const sb = dockBounds(1), t = idle === 'dots' ? 22 : 5;
+  const hot = side === 'left' ? x <= t && y >= sb.y - 12 && y <= sb.y + sb.height + 12 : side === 'right' ? x >= W - t && y >= sb.y - 12 && y <= sb.y + sb.height + 12 : y >= H - t && x >= sb.x - 12 && x <= sb.x + sb.width + 12;
+  if (hot) { if (++podsDwell >= 2) setDock(2); } else podsDwell = 0;
+}
+setInterval(() => {
+  if (!win || win.isDestroyed() || !win.isFocused()) { if (podsS === 2) { podsMaking = false; setDock(dockIdle() === 'dots' ? 1 : 0); } return; }
+  const p = screen.getCursorScreenPoint(), b = win.getContentBounds(); podsPointer(p.x - b.x, p.y - b.y);
+}, 100);
+setInterval(() => { if (isleS && alive(isleV)) fillIsle(); }, 30000); // keeps the clock in the capsule right
+ipcMain.on('ov', (e, name, p) => {
+  if (!alive(podsV) || e.sender !== podsV.webContents) return;
+  if (name === 'pod' && S.spaces.some(s => s.id === String(p))) { switchSpace(String(p)); activeWC()?.focus(); }
+  else if (name === 'create') { podsMaking = true; fillDock(); podsV.webContents.focus(); return; }
+  else if (name === 'done') { podsMaking = false; fillDock(); activeWC()?.focus(); return; }
+  else if (name === 'make' && p && typeof p.name === 'string') { podsMaking = false; actions.newspace(p.name.slice(0, 24), /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '', '', true); win.contentView.addChildView(podsV); fillDock(); podsHold = Date.now() + 1500; activeWC()?.focus(); return; }
+  if (podsS) { win.contentView.addChildView(podsV); fillDock(); }
+});
+const _doPushPods = doPush;
+doPush = function () { _doPushPods.apply(this, arguments); if (podsS && alive(podsV)) fillDock(); };
+const _reapPods = reapOverlays;
+reapOverlays = () => { _reapPods(); if (!alive(podsV) || podsS) podsIdleN = 0; else if (++podsIdleN >= 3) { try { win.contentView.removeChildView(podsV); podsV.webContents.close(); } catch {} podsV = null; } };
+function syncBars() {
+  if (!win || win.isDestroyed()) return;
+  const m = isleMode(); if (m === 'off' || (m === 'hover' && isleS === 1)) setIsle(0); else if (isleS) fillIsle();
+  if (dockSide() === 'off' || (dockIdle() === 'hidden' && podsS === 1)) { podsMaking = false; setDock(0); } else if (podsS) fillDock();
+}
+const _applyBars = applySettings;
+applySettings = function () { _applyBars.apply(this, arguments); syncBars(); };
+app.whenReady().then(() => { let ch = false; if (settings.island === false) { settings.islandMode = 'off'; settings.island = true; ch = true; } if (settings.podBar === false) { settings.podDock = 'off'; settings.podBar = true; ch = true; } if (ch) saveSettings(); });
+const _cmdActionsPods = cmdActions;
+cmdActions = () => [..._cmdActionsPods(),
+  ...['left', 'right', 'bottom', 'off'].map(s => ({ name: 'dock:' + s, label: 'Pod dock: ' + (s === 'off' ? 'turn off' : s), hint: '' })),
+  { name: 'dockidle:dots', label: 'Pod dock at rest: show dots', hint: '' }, { name: 'dockidle:hidden', label: 'Pod dock at rest: hide it', hint: '' }];
+const _runActionPods = runAction;
+runAction = name => {
+  name = String(name); const set = (k, v) => { settings[k] = v; saveSettings(); syncBars(); };
+  const [a, b] = [name.slice(0, name.indexOf(':')), name.slice(name.indexOf(':') + 1)];
+  if (a === 'dock' && ['left', 'right', 'bottom', 'off'].includes(b)) return set('podDock', b);
+  if (a === 'dockidle' && ['dots', 'hidden'].includes(b)) return set('podIdle', b);
+  if (a === 'islandmode' && ['always', 'hover', 'off'].includes(b)) return set('islandMode', b);
+  return _runActionPods(name);
+};
+// switching pods flashes the dock instead of a toast
+switchSpace = (orig => id => { const moved = id !== S.activeSpace; orig(id); if (moved && dockSide() !== 'off' && !cmdOpen && podsS !== 2) showPods(1700); })(switchSpace);
