@@ -205,9 +205,9 @@ function layout() {
     win.webContents.send('frames', []);
     return;
   }
-  const immersive = settings.autoHideSidebar, rad = immersive ? 0 : 10;
-  const x = immersive ? 0 : Math.max(sideW, GAP), w = immersive ? W : W - x - GAP;
-  const y = immersive ? 0 : (settings.hideControls ? GAP : TOP_BASE), h = immersive ? H : H - y - GAP;
+  const sb = sbGeom(), immersive = settings.autoHideSidebar && !sb.docked, rad = immersive ? 0 : 10;
+  const x = sb.docked ? (sb.side === 'left' ? sb.w : 8) : immersive ? 0 : Math.max(sideW, GAP), w = sb.docked ? W - sb.w - 8 : immersive ? W : W - x - GAP;
+  const y = sb.docked ? 8 : immersive ? 0 : (settings.hideControls ? GAP : TOP_BASE), h = sb.docked ? H - 16 : immersive ? H : H - y - GAP;
   const vis = visibleIds(), rects = [];
   for (const [id, v] of views) {
     if (v.webContents.isDestroyed()) { setImmediate(() => closeTab(id)); continue; }
@@ -512,6 +512,11 @@ ipcMain.handle('settings:set', (e, k, v) => {
   if (k === 'newtabBg' && !['waves', 'custom', 'video'].includes(v)) return false;
   if (k === 'adblock' && !['off', 'standard', 'strict'].includes(v)) return false;
   if (k === 'effects' && !['full', 'balanced', 'off'].includes(v)) return false;
+  if (k === 'sidebarMode' && !['off', 'docked', 'auto'].includes(v)) return false;
+  if (k === 'sidebarSide' && !['left', 'right'].includes(v)) return false;
+  if (k === 'islandMode' && !['always', 'hover', 'off'].includes(v)) return false;
+  if (k === 'podDock' && !['left', 'right', 'bottom', 'off'].includes(v)) return false;
+  if (k === 'podIdle' && !['dots', 'hidden'].includes(v)) return false;
   if (k === 'customIcon' || k === 'newtabImage' || k === 'newtabVideo') return false;
   if (k === 'sidebarWidth') v = Math.min(380, Math.max(220, Math.round(v)));
   if (k === 'archiveHours') v = Math.max(0, Math.round(v));
@@ -2077,7 +2082,7 @@ cmdActions = () => [{ name: 'podedit', label: 'Edit this pod…', hint: '' }, { 
 
 // ---------- startup timing and the smoke test (npm test) ----------
 app.on('browser-window-created', (e, w) => w.once('ready-to-show', () => { global.__readyMs = global.__readyMs || Math.round(process.uptime() * 1000); }));
-if (process.argv.includes('--smoke')) app.whenReady().then(() => setTimeout(() => require('./test/smoke.js')({ app, win: () => win, S, settings: () => settings, newTab, activate: id => activate(id), openCmd, closeCmd, runAction, activeWC, reapOverlays: () => reapOverlays(), trimTabs: () => trimTabs(), napAll: () => napAll(), pointer: (x, y) => { pointer(x, y); podsPointer(x, y); }, podsV: () => podsV, isleV: () => isleV, mediaFake: (id, pr) => { mediaTab = id; mediaAt = Date.now(); mediaProbe = pr; }, isleS: () => isleS, podsS: () => podsS, showPods: h => showPods(h), setFocus: m => setFocus(m), views, cmdV: () => cmdV, cmdOpen: () => cmdOpen, openSettings, TOUR_URL, OFFLINE_URL, findTab, closeTab, toast }), 3500));
+if (process.argv.includes('--smoke')) app.whenReady().then(() => setTimeout(() => require('./test/smoke.js')({ app, win: () => win, S, settings: () => settings, newTab, activate: id => activate(id), openCmd, closeCmd, runAction, activeWC, reapOverlays: () => reapOverlays(), trimTabs: () => trimTabs(), napAll: () => napAll(), pointer: (x, y) => { pointer(x, y); podsPointer(x, y); }, podsV: () => podsV, isleV: () => isleV, sbV: () => sbV, sbS: () => sbS, pageBounds: () => { const v = views.get(S.activeTab); return v && v.getBounds(); }, mediaFake: (id, pr) => { mediaTab = id; mediaAt = Date.now(); mediaProbe = pr; }, isleS: () => isleS, podsS: () => podsS, showPods: h => showPods(h), setFocus: m => setFocus(m), views, cmdV: () => cmdV, cmdOpen: () => cmdOpen, openSettings, TOUR_URL, OFFLINE_URL, findTab, closeTab, toast }), 3500));
 
 // ---------- Orcword master password: a second lock on top of Windows encryption (see lib/orcword-lock.js) ----------
 const pwl = require('./lib/orcword-lock.js')({ file: path.join(DATA_DIR, 'orcword-lock.json') });
@@ -2356,7 +2361,7 @@ runAction = name => {
 };
 
 // ---------- v3.12: the pod dock (left / right / bottom, Mac-style) ----------
-const dockSide = () => ['left', 'right', 'bottom', 'off'].includes(settings.podDock) ? settings.podDock : 'left';
+const dockSide = () => sbMode() !== 'off' ? 'off' : ['left', 'right', 'bottom', 'off'].includes(settings.podDock) ? settings.podDock : 'left';
 const dockIdle = () => settings.podIdle === 'hidden' ? 'hidden' : 'dots';
 let podsV = null, podsS = 0, podsDwell = 0, podsAway = 0, podsT = null, podsHold = 0, podsMaking = false, podsMore = false, podsShrink = 0, podsIdleN = 0; // podsS: 0 gone, 1 dots, 2 dock
 const dockItems = () => Math.min(S.spaces.length, 4) + (S.spaces.length > 4 ? 1 : 0) + 1;
@@ -2485,3 +2490,151 @@ setInterval(async () => {
 // a new tab view lands on top of everything: put the pill and the dock back above the page
 const _raiseChromeBars = raiseChrome;
 raiseChrome = function () { try { if (isleS && alive(isleV)) win.contentView.addChildView(isleV); if (podsS && alive(podsV)) win.contentView.addChildView(podsV); } catch {} return _raiseChromeBars.apply(this, arguments); };
+
+// ---------- v3.14: the sidebar (optional: Settings → Appearance → Sidebar) ----------
+Object.assign(DEFAULTS, { sidebarMode: 'off', sidebarSide: 'left' });
+const sbMode = () => ['docked', 'auto'].includes(settings.sidebarMode) ? settings.sidebarMode : 'off';
+const sbSide = () => settings.sidebarSide === 'right' ? 'right' : 'left';
+const sbW = () => Math.min(380, Math.max(220, Math.round(settings.sidebarWidth || 270)));
+function sbGeom() { return { docked: sbMode() === 'docked' && !fsTab, side: sbSide(), w: sbW() }; }
+let sbV = null, sbS = 0, sbAway = 0, sbDwell = 0, sbT = null, sbFillT = null, sbBg0 = null, sbSaveT = null, sbMenuOpen = false; // sbS: 0 hidden, 1 docked, 2 floating
+const sbHost = u => { try { return /^https?:/.test(u) ? new URL(u).hostname.replace(/^www\./, '') : ''; } catch { return ''; } };
+function hexHsl(hex) {
+  const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, s = 0; if (d) { s = d / (1 - Math.abs(2 * l - 1)); h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h = Math.round(h * 60); if (h < 0) h += 360; }
+  return [h, Math.round(s * 100), Math.round(l * 100)];
+}
+function hslHex(h, s, l) { s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); }
+// the window gets a saturated gradient in the pod's colour (like Arc and Zen); the sidebar is glass over it
+function sbTint() {
+  const sp = S.spaces.find(s => s.id === S.activeSpace), c = /^#[0-9a-f]{6}$/i.test((sp && sp.color) || '') ? sp.color : '#3b6df6', dark = nativeTheme.shouldUseDarkColors;
+  const [h, s0] = hexHsl(c), s = Math.max(60, s0), h2 = (h + 58) % 360, h3 = (h + 210) % 360, base = dark ? hslHex(h, 46, 19) : hslHex(h, 72, 94);
+  const css = dark
+    ? `radial-gradient(75% 55% at 0% 0%, hsl(${h} ${s}% 54% / .85), transparent 72%), radial-gradient(80% 55% at 0% 100%, hsl(${h2} 82% 44% / .7), transparent 72%), radial-gradient(70% 60% at 100% 100%, hsl(${h3} 75% 40% / .7), transparent 72%), linear-gradient(165deg, hsl(${h} ${Math.max(48, s - 12)}% 25%), hsl(${h2} 52% 19%) 55%, hsl(${h3} 48% 17%))`
+    : `radial-gradient(120% 82% at 0% 0%, hsl(${h} 96% 76%), transparent 70%), radial-gradient(110% 70% at 0% 100%, hsl(${(h + 48) % 360} 94% 80%), transparent 70%), radial-gradient(90% 85% at 100% 100%, hsl(${(h + 48) % 360} 92% 83%), transparent 62%), radial-gradient(60% 50% at 100% 0%, hsl(${(h + 320) % 360} 92% 86% / .85), transparent 70%), ${base}`;
+  return { solid: base, color: c, dark, css };
+}
+let sbPaintKey = '';
+function sbPaint(on) {
+  if (!win || win.isDestroyed()) return;
+  const t = sbTint(), key = on ? t.color + t.dark : ''; if (key === sbPaintKey) return; sbPaintKey = key;
+  win.webContents.executeJavaScript(`(()=>{const b=document.getElementById('bg');if(b){b.style.background=${JSON.stringify(on ? t.css : '')};b.classList.toggle('on',${!!on})}})()`).catch(() => { sbPaintKey = ''; });
+}
+const sbBounds = () => { const [W, H] = win.getContentSize(), w = sbW(); return { x: sbSide() === 'left' ? 0 : W - w, y: 0, width: w, height: H }; };
+function fillSb() {
+  if (!alive(sbV) || !sbS) return;
+  if (sbMode() === 'docked' && !fsTab) { sbPaint(true); win.setBackgroundColor(sbTint().solid); }
+  const tint = sbTint(), sp = S.spaces.find(s => s.id === S.activeSpace) || S.spaces[0], live = x => { const w = views.get(x.id) && views.get(x.id).webContents; return w && !w.isDestroyed() ? w : null; };
+  const item = x => { const w = live(x); return { id: x.id, title: String(x.title || x.url || 'Tab').slice(0, 120), icon: x.favicon || '', host: sbHost(x.url), active: x.id === S.activeTab, loading: !!w && w.isLoading(), audible: !!w && w.isCurrentlyAudible(), muted: !!w && w.isAudioMuted(), asleep: !w, folderId: x.folderId || '' }; };
+  const mine = S.tabs.filter(t => t.kind !== 'fav' && t.spaceId === S.activeSpace), t = findTab(S.activeTab), w = t && live(t);
+  sendOv(sbV, 'sb', {
+    side: sbSide(), w: sbW(), mode: sbMode(), float: sbS === 2, calm: !!settings.reduceMotion, dark: tint.dark, tint: tint.color, bg: tint.solid, grad: tint.css,
+    pod: { id: sp.id, name: sp.name, color: sp.color, icon: sp.icon || '' },
+    pods: S.spaces.map(s => ({ id: s.id, name: s.name, color: s.color, icon: s.icon || '', active: s.id === S.activeSpace })),
+    nav: t ? { back: !!w && w.navigationHistory.canGoBack(), fwd: !!w && w.navigationHistory.canGoForward(), loading: !!w && w.isLoading(), url: t.url, title: String(t.title || ''), host: sbHost(t.url), secure: /^https:/i.test(t.url), zoom: w ? Math.round(w.getZoomFactor() * 100) : 100, newtab: t.url === NEWTAB, internal: isInternal(t.url) } : null,
+    fav: S.tabs.filter(x => x.kind === 'fav').map(item), pinned: mine.filter(x => x.kind === 'pinned').map(item), tabs: mine.filter(x => x.kind === 'tab').map(item),
+    folders: (S.folders || []).filter(f => f.spaceId === S.activeSpace).map(f => ({ id: f.id, kind: f.kind, name: f.name, open: f.open !== false })),
+    closed: closedStack.map((c, i) => ({ i, title: c.title || c.url, icon: c.favicon || '', host: sbHost(c.url), spaceId: c.spaceId })).filter(c => c.spaceId === S.activeSpace).slice(-12).reverse(),
+    archived: (S.archive || []).filter(a => a.spaceId === S.activeSpace).slice(0, 12).map(a => ({ id: a.id, title: a.title || a.url, icon: a.favicon || '', host: sbHost(a.url) })),
+  });
+}
+const fillSbSoon = () => { if (sbFillT) return; sbFillT = setTimeout(() => { sbFillT = null; fillSb(); }, 60); };
+function setSb(s) {
+  if (s === sbS || !win || win.isDestroyed()) return;
+  sbS = s; sbAway = 0; sbDwell = 0; clearTimeout(sbT);
+  if (!s) { if (alive(sbV)) { sendOv(sbV, 'show', 0); sbT = setTimeout(() => { if (alive(sbV) && !sbS) sbV.setVisible(false); }, 300); } return; }
+  if (!alive(sbV)) sbV = makeOverlay('sidebar.html');
+  win.contentView.addChildView(sbV); sbV.setBounds(sbBounds()); sbV.setVisible(true); fillSb(); sendOv(sbV, 'show', s);
+}
+function syncSidebar() {
+  if (!win || win.isDestroyed()) return;
+  if (sbBg0 === null) sbBg0 = win.getBackgroundColor();
+  const m = sbMode();
+  if (m === 'docked' && !fsTab) { win.setBackgroundColor(sbTint().solid); sbPaint(true); setSb(1); }
+  else { win.setBackgroundColor(sbBg0); sbPaint(false); if (m === 'off' || fsTab || sbS === 1) setSb(0); }
+  layout(); if (sbS && alive(sbV)) { sbV.setBounds(sbBounds()); fillSb(); }
+}
+function sbPointer(x, y) {
+  if (sbMode() !== 'auto') return;
+  const [W, H] = win.getContentSize(), busyUi = cmdOpen || !!fsTab || !!dragging, w = sbW(), left = sbSide() === 'left';
+  if (fsTab || (busyUi && sbS === 2)) { if (sbS) setSb(0); return; }
+  const inside = left ? x <= w + 14 : x >= W - w - 14, edge = left ? x >= -2 && x <= 3 : x >= W - 3 && x <= W + 2;
+  if (sbS === 2) { if ((inside && y >= -4 && y <= H + 4) || sbMenuOpen) sbAway = 0; else if (++sbAway >= 5) setSb(0); return; }
+  if (!busyUi && edge && y > 14) { if (++sbDwell >= 2) setSb(2); } else sbDwell = 0;
+}
+setInterval(() => {
+  if (!win || win.isDestroyed() || !win.isFocused()) { if (sbS === 2 && !sbMenuOpen) setSb(0); return; }
+  const p = screen.getCursorScreenPoint(), b = win.getContentBounds(); sbPointer(p.x - b.x, p.y - b.y);
+}, 100);
+setInterval(() => { if (sbS) fillSb(); }, 1500); // spinners, sound and zoom change without a state push
+function sbPop(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  sbMenuOpen = true;
+  Menu.buildFromTemplate(list.map(it => it.sep ? { type: 'separator' } : { label: it.label, type: it.checked !== undefined ? 'checkbox' : 'normal', checked: !!it.checked, enabled: it.enabled !== false, click: () => actions.menuRun(it.id) })).popup({ window: win, callback: () => { sbMenuOpen = false; } });
+}
+ipcMain.on('ov', (e, name, p) => {
+  if (!alive(sbV) || e.sender !== sbV.webContents) return;
+  const id = typeof p === 'string' ? p : '', wc = activeWC();
+  if (name === 'go' && findTab(id)) { activate(id); wc && activeWC()?.focus(); }
+  else if (name === 'shut' && findTab(id)) closeTab(id);
+  else if (name === 'mute') { const t = views.get(id) && views.get(id).webContents; if (t && !t.isDestroyed()) t.setAudioMuted(!t.isAudioMuted()); }
+  else if (name === 'tabmenu' && findTab(id)) sbPop(actions.tabMenu(id));
+  else if (name === 'ftoggle') actions.folderToggle(id);
+  else if (name === 'frename' && p && typeof p.id === 'string') actions.folderRename(p.id, String(p.name || '').trim() || 'Folder');
+  else if (name === 'fmenu') {
+    sbMenuOpen = true;
+    Menu.buildFromTemplate([{ label: 'Rename folder', click: () => sendOv(sbV, 'rename', id) }, { type: 'separator' }, { label: 'Delete folder (keep tabs)', click: () => actions.folderDelete(id) }]).popup({ window: win, callback: () => { sbMenuOpen = false; } });
+  }
+  else if (name === 'move' && p && findTab(String(p.id)) && ['fav', 'pinned', 'tab'].includes(p.kind) && (!p.to || findTab(String(p.to)))) actions.reorder(String(p.id), p.to ? String(p.to) : null, p.kind);
+  else if (name === 'pod' && S.spaces.some(s => s.id === id)) { switchSpace(id); activeWC()?.focus(); }
+  else if (name === 'podmenu' && S.spaces.some(s => s.id === id)) {
+    sbMenuOpen = true;
+    Menu.buildFromTemplate([{ label: 'Edit pod…', click: () => { switchSpace(id); runAction('podedit'); } }, { type: 'separator' }, { label: 'Delete pod', enabled: S.spaces.length > 1, click: () => deleteSpace(id) }]).popup({ window: win, callback: () => { sbMenuOpen = false; } });
+  }
+  else if (name === 'newpod') runAction('newspace');
+  else if (name === 'new') { hideIsle(); openCmd('new'); return; }
+  else if (name === 'url') { hideIsle(); openCmd('cmd'); return; }
+  else if (name === 'back' && wc) wc.navigationHistory.goBack();
+  else if (name === 'fwd' && wc) wc.navigationHistory.goForward();
+  else if (name === 'reload' && wc) wc.reload();
+  else if (name === 'stop' && wc) wc.stop();
+  else if (name === 'home' && wc) wc.loadURL(NEWTAB);
+  else if (name === 'copy') { const t = findTab(S.activeTab); if (t) { clipboard.writeText(t.url); toast('Link copied'); } }
+  else if (name === 'zoom' && wc) wc.setZoomFactor(1);
+  else if (name === 'collapse') { toggleSidebar(); return; }
+  else if (name === 'reopen' && closedStack[Number(p)]) { const c = closedStack.splice(Number(p), 1)[0], t = newTab(c.url, { spaceId: c.spaceId }); t.title = c.title; t.favicon = c.favicon; push(); }
+  else if (name === 'restore') actions.restore(id);
+  else if (name === 'resize') { settings.sidebarWidth = Math.min(380, Math.max(220, Math.round(Number(p) || 270))); layout(); if (alive(sbV)) sbV.setBounds(sbBounds()); clearTimeout(sbSaveT); sbSaveT = setTimeout(saveSettings, 400); }
+  else if (name === 'menu') {
+    sbMenuOpen = true;
+    Menu.buildFromTemplate([
+      { label: 'New tab', click: () => { hideIsle(); openCmd('new'); } }, { label: 'New pod…', click: () => runAction('newspace') }, { type: 'separator' },
+      { label: 'Bookmarks', click: () => runAction('bookmarks') }, { label: 'History', click: () => runAction('history') }, { label: 'Downloads', click: () => runAction('downloads') }, { label: 'Orcword (passwords)', click: () => runAction('orcword') }, { type: 'separator' },
+      { label: 'Reopen closed tab', click: () => runAction('reopen') }, { label: 'Full screen', click: () => runAction('fullscreen') }, { label: 'Settings', click: () => runAction('settings') },
+    ]).popup({ window: win, callback: () => { sbMenuOpen = false; } });
+    return;
+  }
+  if (sbS) fillSbSoon();
+});
+const _doPushSb = doPush;
+doPush = function () { _doPushSb.apply(this, arguments); if (sbS) fillSbSoon(); };
+const _layoutSb = layout;
+layout = function () { _layoutSb.apply(this, arguments); if (sbS && alive(sbV)) { sbV.setBounds(sbBounds()); } };
+const _applySb = applySettings;
+applySettings = function () { _applySb.apply(this, arguments); syncSidebar(); };
+const _raiseSb = raiseChrome;
+raiseChrome = function () { try { if (sbS && alive(sbV)) win.contentView.addChildView(sbV); } catch {} return _raiseSb.apply(this, arguments); };
+toggleSidebar = function () { settings.sidebarMode = sbMode() === 'docked' ? 'auto' : 'docked'; saveSettings(); applySettings(); };
+actions.sidebar = () => toggleSidebar();
+const _cmdActionsSb = cmdActions;
+cmdActions = () => [..._cmdActionsSb(),
+  { name: 'sidebar:docked', label: 'Sidebar: always visible', hint: 'Ctrl+B' }, { name: 'sidebar:auto', label: 'Sidebar: auto-hide (peeks on hover)', hint: 'Ctrl+B' }, { name: 'sidebar:off', label: 'Sidebar: turn off', hint: '' },
+  { name: 'sidebarside:left', label: 'Sidebar on the left', hint: '' }, { name: 'sidebarside:right', label: 'Sidebar on the right', hint: '' }];
+const _runActionSb = runAction;
+runAction = name => {
+  name = String(name); const i = name.indexOf(':'), a = i < 0 ? name : name.slice(0, i), b = i < 0 ? '' : name.slice(i + 1);
+  if (a === 'sidebar' && ['docked', 'auto', 'off'].includes(b)) { settings.sidebarMode = b; saveSettings(); return applySettings(); }
+  if (a === 'sidebarside' && ['left', 'right'].includes(b)) { settings.sidebarSide = b; saveSettings(); return applySettings(); }
+  return _runActionSb(name);
+};
+app.whenReady().then(() => setTimeout(() => { if (sbMode() !== 'off') syncSidebar(); }, 600));

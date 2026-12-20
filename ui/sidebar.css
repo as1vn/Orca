@@ -1,0 +1,77 @@
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;font:500 13.5px Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;letter-spacing:-.006em;user-select:none}
+body{--fg:#fff;--mut:rgba(255,255,255,.7);--hov:rgba(255,255,255,.12);--act:color-mix(in srgb,var(--tint) 34%,rgba(255,255,255,.2));--tile:color-mix(in srgb,var(--tint) 20%,rgba(255,255,255,.13));--tileh:color-mix(in srgb,var(--tint) 30%,rgba(255,255,255,.22));--glass:rgba(22,22,32,.84);--pop:#23232f;--edge:rgba(255,255,255,.18);--line:rgba(255,255,255,.14);--shact:0 0 0 1px rgba(255,255,255,.16) inset,0 1px 0 rgba(255,255,255,.25) inset,0 10px 24px rgba(0,0,0,.28);--shtile:0 0 0 1px rgba(255,255,255,.1) inset,0 1px 0 rgba(255,255,255,.18) inset,0 6px 16px rgba(0,0,0,.22);--tint:#3b6df6;--red:#ee2f47;--green:#3dea5c;--ease:cubic-bezier(.32,.72,0,1);--spring:cubic-bezier(.3,1.35,.4,1);color:var(--fg)}
+body.lt{--fg:#1b1b26;--mut:rgba(27,27,38,.56);--hov:rgba(255,255,255,.5);--act:rgba(255,255,255,.92);--tile:rgba(255,255,255,.58);--tileh:rgba(255,255,255,.9);--glass:rgba(255,255,255,.86);--pop:#fff;--edge:rgba(255,255,255,.75);--line:rgba(27,27,38,.1);--shact:0 1px 2px rgba(20,20,40,.09),0 10px 24px rgba(20,20,40,.08);--shtile:0 1px 2px rgba(20,20,40,.07),0 6px 16px rgba(20,20,40,.05)}
+#sb{position:fixed;inset:0;display:flex;flex-direction:column;box-sizing:border-box;padding:12px 12px 0;opacity:0;transform:translateX(-22px);transition:opacity .22s,transform .45s var(--ease)}
+body.on #sb{opacity:1;transform:none}body.r #sb{transform:translateX(22px)}body.r.on #sb{transform:none}
+body.fl #sb{inset:8px;padding:12px 12px 0;border-radius:24px;background:var(--grad);box-shadow:0 0 0 1px var(--edge),0 26px 64px rgba(0,0,0,.38)}
+body.calm *{transition:none!important;animation:none!important}
+button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;border-radius:12px;color:var(--mut);transition:background .18s,color .18s,transform .25s var(--spring)}
+button:hover{background:var(--hov);color:var(--fg)}button:active{transform:scale(.9)}button[disabled]{opacity:.3;pointer-events:none}
+.ic{width:18px;height:18px}
+#grip{position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize;z-index:5}body:not(.r) #grip{right:-3px}body.r #grip{left:-3px}body.fl #grip{display:none}
+#grip:hover::after{content:"";position:absolute;top:14px;bottom:14px;left:3px;width:2px;background:var(--fg);opacity:.35;border-radius:2px}
+#top{flex:none;display:flex;align-items:center;gap:2px;height:38px}#top button{width:34px;height:34px}#top .sp{flex:1}
+#url{flex:none;position:relative;display:flex;align-items:center;justify-content:center;gap:8px;height:42px;margin:6px 0 14px;border-radius:15px;background:var(--tile);box-shadow:var(--shtile);cursor:text;transition:background .18s,transform .25s var(--spring)}
+#url:hover{background:var(--tileh)}#url:active{transform:scale(.985)}
+#ulock{display:grid;color:var(--mut)}#ulock .ic{width:15px;height:15px}
+#uhost{font-weight:650;font-size:13.5px;max-width:64%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#uhost.mut{color:var(--mut);font-weight:500}
+#uzoom{display:none;font-style:normal;font-size:11px;font-weight:650;padding:2px 7px;border-radius:8px;background:var(--hov);color:var(--mut);cursor:pointer}#uzoom.on{display:inline}
+#ucopy{position:absolute;right:6px;width:30px;height:30px;opacity:0}#url:hover #ucopy{opacity:1}
+#scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:0 -12px;padding:2px 12px 12px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+/* favourites: chunky glass tiles that follow you across pods */
+#ess{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:9px;margin-bottom:16px}#ess:empty{display:none}
+.e{aspect-ratio:1/.94;border-radius:18px;display:grid;place-items:center;background:var(--tile);box-shadow:var(--shtile);cursor:pointer;position:relative;transition:transform .3s var(--spring),background .18s,box-shadow .25s}
+.e:hover{transform:translateY(-2px);background:var(--tileh)}.e:active{transform:scale(.94)}
+.e.act{background:var(--act);box-shadow:0 0 0 2px color-mix(in srgb,var(--tint) 85%,#fff),0 8px 22px color-mix(in srgb,var(--tint) 38%,transparent)}
+.e .ic16{width:28px;height:28px;border-radius:8px;font-size:13px}
+.e.zz .ic16{opacity:.6}.e.snd::after{content:"";position:absolute;right:8px;bottom:8px;width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 2.5px var(--pop)}
+.ic16{flex:none;width:18px;height:18px;border-radius:6px;display:grid;place-items:center;overflow:hidden;font:700 10px Inter,system-ui;background:var(--hov)}
+.ic16 img{width:100%;height:100%;object-fit:contain}.ic16.ltr{background:var(--act)}
+/* pod header */
+#head{display:flex;align-items:center;gap:10px;height:36px;padding:0 4px;margin:0 0 6px}
+#hico{flex:none;width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font:700 13px Inter,system-ui;font-style:normal;color:#fff;box-shadow:0 4px 12px color-mix(in srgb,var(--tint) 45%,transparent)}
+#hname{flex:none;max-width:60%;font-size:15px;font-weight:700;letter-spacing:-.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hcnt{flex:1;font-style:normal;font-size:12px;font-weight:600;color:var(--mut)}#hcnt:empty{display:none}
+#hmore{width:28px;height:28px;margin-left:auto;opacity:0}#head:hover #hmore{opacity:1}
+#rule{height:1px;background:var(--line);margin:10px 8px}#pins:empty+#rule{display:none}
+/* rows: transparent at rest, frosted when active */
+.row{position:relative;display:flex;align-items:center;gap:11px;height:40px;padding:0 8px 0 11px;border-radius:13px;cursor:pointer;transition:background .18s,opacity .25s,transform .3s var(--ease),height .25s var(--ease)}
+.row:hover{background:var(--hov)}
+.row.act{background:var(--act);box-shadow:var(--shact)}
+.row.zz .nm,.row.zz .ic16{opacity:.78}
+.row .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.act .nm{font-weight:650}
+.end{display:flex;align-items:center;gap:2px;flex:none}.end button{width:26px;height:26px;border-radius:9px}.end .ic{width:15px;height:15px}
+.end .x{opacity:0;transform:scale(.7)}.row:hover .x,.row.act .x{opacity:1;transform:none}.x:hover{background:var(--red)!important;color:#fff!important}
+.spin{width:14px;height:14px;border-radius:50%;border:2.2px solid var(--line);border-top-color:var(--tint);animation:sp .7s linear infinite;margin:0 5px}@keyframes sp{to{transform:rotate(360deg)}}
+.row.new{color:var(--mut);font-weight:600}.row.new:hover{color:var(--fg)}.row.new .ic{width:18px;height:18px}#newic{display:grid;width:18px;place-items:center}
+.row.gone{height:0;opacity:0;padding:0;overflow:hidden;transform:translateX(-14px)}
+/* folders: tinted icon, soft wash behind the open ones */
+.fh{font-weight:650}.fh .fic{flex:none;display:grid;color:var(--tint)}.fh .fic .ic{width:19px;height:19px;fill:color-mix(in srgb,var(--tint) 28%,transparent)}
+.fh .chev{display:grid;color:var(--mut);transition:transform .3s var(--spring)}.fh .chev .ic{width:15px;height:15px}.fold.open .chev{transform:rotate(90deg)}
+.fb{display:none;margin:2px 0 6px;padding:3px;border-radius:15px;background:color-mix(in srgb,var(--fg) 5%,transparent)}.fold.open .fb{display:block}
+.fh input,.edit{all:unset;flex:1;min-width:0;height:26px;padding:0 9px;border-radius:9px;background:var(--hov);box-shadow:0 0 0 1.5px var(--tint)}
+/* drag and drop */
+.dragging{opacity:.4}.drop-before::before{content:"";position:absolute;left:10px;right:10px;top:-2px;height:3px;border-radius:3px;background:var(--tint)}
+.e.drop-before::before{left:-6px;right:auto;top:8px;bottom:8px;width:3px;height:auto}.drop-end{box-shadow:0 3px 0 -1px var(--tint)}
+body.dr #pins:empty,body.dr #ess:empty{display:flex;align-items:center;justify-content:center;min-height:46px;margin:4px 0 10px;border-radius:15px;border:1.5px dashed var(--line);color:var(--mut);font-size:12.5px}
+body.dr #pins:empty::before{content:"Drop here to pin"}body.dr #ess:empty::before{content:"Drop here for favourites"}body.dr #pins:empty+#rule{display:block}
+/* bottom bar */
+#bar{flex:none;display:flex;align-items:center;gap:8px;height:56px;margin:0 -12px;padding:0 12px 6px}
+#bar button{width:36px;height:36px;flex:none;border-radius:50%;background:var(--tile);box-shadow:var(--shtile)}#bar button:hover{background:var(--tileh)}#bar .ic{width:17px;height:17px}
+#pods{flex:1;min-width:0;display:flex;align-items:center;justify-content:safe center;gap:9px;overflow-x:auto;scrollbar-width:none;padding:8px 6px;margin:0 -2px}
+.pd{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:700 11.5px Inter,system-ui;color:#fff;cursor:pointer;opacity:.82;box-shadow:0 3px 8px rgba(0,0,0,.18);transition:transform .3s var(--spring),opacity .18s,box-shadow .25s}
+.pd:hover{opacity:1;transform:scale(1.12)}.pd.act{opacity:1;transform:scale(1.08);box-shadow:0 0 0 2.5px color-mix(in srgb,var(--fg) 82%,transparent),0 6px 16px rgba(0,0,0,.25)}
+/* archive popover */
+#arch{position:absolute;left:12px;right:12px;bottom:62px;max-height:320px;overflow-y:auto;background:var(--pop);border-radius:20px;padding:8px;box-shadow:0 0 0 1px var(--line),0 22px 50px rgba(0,0,0,.4);opacity:0;pointer-events:none;transform:translateY(10px) scale(.97);transition:opacity .2s,transform .35s var(--spring);scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+body.ar #arch{opacity:1;pointer-events:auto;transform:none}
+#arch h6{margin:8px 10px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}#arch .none{padding:18px 8px;color:var(--mut);text-align:center}
+#arch .row{height:38px}#arch .row small{color:var(--mut);font-size:12px;flex:none;max-width:90px;overflow:hidden;text-overflow:ellipsis}
+body.r:not(.fl) #sb{padding-top:40px}
+
+/* dark mode: favicons sit on a light chip so black logos (GitHub, Notion, TikTok) stay readable */
+body:not(.lt) .ic16 img{background:rgba(255,255,255,.94);padding:2px;box-sizing:border-box;border-radius:6px}
+body:not(.lt) .e .ic16 img{padding:3.5px;border-radius:9px}
+body:not(.lt) .row .nm{text-shadow:0 1px 2px rgba(0,0,0,.18)}
+body:not(.lt) #hico{box-shadow:0 0 0 1.5px rgba(255,255,255,.35),0 6px 16px color-mix(in srgb,var(--tint) 45%,transparent)}
+body:not(.lt) .fb{background:rgba(0,0,0,.16)}

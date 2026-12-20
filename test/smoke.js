@@ -1,6 +1,7 @@
 // Runs inside Orca when started with --smoke (see scripts/smoke.js)
 module.exports = async c => {
   if (process.env.ORCA_SHOTS2) return require('./shots2.js')(c);
+  if (process.env.ORCA_SHOTS4) return require('./shots4.js')(c);
   if (process.env.ORCA_SHOTS3) return require('./shots3.js')(c);
   if (process.env.ORCA_SHOTS) return require('./shots.js')(c);
   const z = ms => new Promise(r => setTimeout(r, ms)), results = [];
@@ -100,6 +101,16 @@ module.exports = async c => {
     const rows = await js('document.querySelectorAll(".r").length'), open = await js('document.body.classList.contains("mo")');
     await js('document.querySelector(".r").click()'); await z(600); back();
     return shown === 4 && hasMore && rows >= 3 && open && c.S.spaces.some(s => s.id === c.S.activeSpace);
+  });
+  await check('sidebar docks and shifts the page, auto-hides, peeks on the edge, turns off', async () => {
+    const [W, H] = c.win().getContentSize(); c.runAction('sidebar:docked'); await z(1000);
+    const v = c.sbV(); if (!v) return false; const js = s => v.webContents.executeJavaScript(s), w = v.getBounds().width;
+    const rows = await js('document.querySelectorAll(".tab").length'), pods = await js('document.querySelectorAll(".pd").length');
+    const docked = c.pageBounds().x === w && v.getBounds().x === 0 && c.sbS() === 1 && rows > 0 && pods > 0;
+    c.runAction('sidebarside:right'); await z(500); const right = c.pageBounds().x === 8 && v.getBounds().x === W - w; c.runAction('sidebarside:left');
+    c.runAction('sidebar:auto'); await z(600); const auto = c.pageBounds().x === 0 && c.sbS() === 0;
+    const back = cursorAt(1, H / 2); await z(900); const peek = c.sbS() === 2; back();
+    c.runAction('sidebar:off'); await z(600); return docked && right && auto && peek && c.sbS() === 0 && c.pageBounds().x === 0;
   });
   await check('compact capsule shows without hover, stays small, hides for Spotlight', async () => {
     const [W, H] = c.win().getContentSize(), back = cursorAt(W / 2, 400); c.runAction('islandmode:always'); await z(300);
