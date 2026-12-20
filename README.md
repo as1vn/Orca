@@ -175,12 +175,4 @@ No license file is currently present in the repository. Until a license is added
 **Orca** · A calmer way to browse.
 
 </div>
-<img width="302" height="135" alt="pods-top-right" src="https://github.com/user-attachments/assets/9591d992-cc03-4956-bdb4-ba3cd7dc98a2" />
-<img width="306" height="135" alt="pods-top-left" src="https://github.com/user-attachments/assets/076a2f84-7d95-45e5-abe4-7c4f4fd6a9da" />
-<img width="198" height="196" alt="pods-smoke" src="https://github.com/user-attachments/assets/f92233a4-1ede-4cc7-9552-96123e6811f8" />
-<img width="203" height="196" alt="pods-create" src="https://github.com/user-attachments/assets/f26777cd-fa00-47a2-b58a-51e1155dbd1c" />
-<img width="200" height="196" alt="pods-colors" src="https://github.com/user-attachments/assets/a85ada25-0042-43cb-a2e0-81e84fbfa281" />
-<img width="302" height="140" alt="pods-bottom-right" src="https://github.com/user-attachments/assets/5ca1a8cd-884b-4a7e-bd6b-deeea7a60a38" />
-<img width="306" height="140" alt="pods-bottom-left" src="https://github.com/user-attachments/assets/ddbefd8a-e2b0-49fd-9700-822d473d4699" />
-<img width="1254" height="1254" alt="orca-logo" src="https://github.com/user-attachments/assets/a7ba34c4-11dc-4454-a573-d4d3f631bd8f" />
 <img width="541" height="563" alt="browser-sidebar" src="https://github.com/user-attachments/assets/347228e8-7dc4-439a-91dc-40bf7efef651" />
