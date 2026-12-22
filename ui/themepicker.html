@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="themepicker.css"></head>
+<body><div id="card">
+  <div id="hd"><div><b>Pod theme</b><small id="pn"></small></div><button id="x" title="Cancel (Esc)"></button></div>
+  <div id="warn"><span>App color in Settings is overriding pod colors.</span><button id="clr">Clear it</button></div>
+  <div id="pv"><div class="mini"><i></i><i></i><i class="on"></i><i></i></div><div class="pg"><em></em><em></em></div></div>
+  <div id="wheelbox"><canvas id="wheel" width="164" height="164"></canvas><div class="dot" id="d1"></div><div class="dot" id="d2"></div></div>
+  <div id="chips"><button class="chip on" id="c1"><i></i><span>Color 1</span><input id="h1" maxlength="7" spellcheck="false"></button><button class="chip" id="c2"><i></i><span>Color 2</span><input id="h2" maxlength="7" spellcheck="false"></button></div>
+  <label class="sl"><span>Brightness</span><input type="range" id="lt" min="28" max="80" value="56"></label>
+  <label class="sl"><span>Intensity</span><input type="range" id="it" min="0" max="100" value="60"></label>
+  <label class="sl"><span>Grain</span><input type="range" id="gr" min="0" max="100" value="50"></label>
+  <div id="pre"></div>
+  <div id="bt"><button id="shuf" title="Random pair">Shuffle</button><button id="rst">Reset</button><span class="sp"></span><button id="done">Done</button></div>
+</div><script src="themepicker.js"></script></body></html>

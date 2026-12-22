@@ -1,0 +1,21 @@
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;font:400 12.5px "Segoe UI Variable Text","Segoe UI Variable","Segoe UI",Inter,system-ui,sans-serif;letter-spacing:0;user-select:none}
+body{--fg:#fff;--mut:rgba(255,255,255,.62);--hov:rgba(255,255,255,.13);--tile:color-mix(in srgb,var(--tint,#3b6df6) 20%,rgba(255,255,255,.13));--tileh:color-mix(in srgb,var(--tint,#3b6df6) 30%,rgba(255,255,255,.22));--spring:cubic-bezier(.3,1.35,.4,1);color:var(--fg)}
+body.lt{--fg:#1b1b26;--mut:rgba(27,27,38,.52);--hov:rgba(255,255,255,.55);--tile:rgba(255,255,255,.6);--tileh:rgba(255,255,255,.92)}
+body.calm *{transition:none!important}
+#tb{position:fixed;inset:0;display:flex;align-items:center;padding:0 10px 0 6px;-webkit-app-region:drag}
+button,#pill{-webkit-app-region:no-drag}
+button{all:unset;box-sizing:border-box;width:30px;height:28px;display:grid;place-items:center;border-radius:9px;color:var(--mut);cursor:pointer;transition:background .15s,color .15s,transform .25s var(--spring);-webkit-app-region:no-drag}
+button:hover{background:var(--hov);color:var(--fg)}button:active{transform:scale(.9)}button[disabled]{opacity:.3;pointer-events:none}
+.ic{width:16px;height:16px}
+#nav{display:flex;gap:1px}
+#mid{position:absolute;left:50%;top:0;bottom:0;transform:translateX(-50%);display:flex;align-items:center;gap:4px;max-width:56%}
+#pill{display:flex;align-items:center;gap:7px;height:28px;padding:0 13px;border-radius:10px;background:var(--tile);cursor:text;min-width:120px;max-width:100%;justify-content:center;transition:background .15s,transform .25s var(--spring)}
+#pill:hover{background:var(--tileh)}#pill:active{transform:scale(.985)}
+#lk{display:grid;color:var(--mut)}#lk .ic{width:13px;height:13px}
+#host{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#host.mut{color:var(--mut)}
+#zm{display:none;font-style:normal;font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:7px;background:var(--hov);color:var(--mut)}#zm.on{display:inline}
+
+body{--rest:rgba(255,255,255,.82)}body.lt{--rest:rgba(27,27,38,.78)}
+button{width:28px;height:26px;border-radius:8px}svg.ic{stroke-width:1.5}
+#pill{background:transparent;height:26px;border-radius:8px;padding:0 10px;min-width:0;color:var(--rest)}#pill:hover{background:var(--hov);color:var(--fg)}
+#host{font-weight:400}#host.mut{opacity:.8}

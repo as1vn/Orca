@@ -13,3 +13,5 @@ body.cluster #strip{display:none}
 #podind b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px}#podind small{color:var(--fg3);font-size:11px;white-space:nowrap}
 #cluster button:disabled{opacity:.3;pointer-events:none}
 #fw{margin-right:8px}
+
+body.dock #bk,body.dock #fw,body.dock #podind{display:none}

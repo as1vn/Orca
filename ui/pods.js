@@ -15,8 +15,9 @@ function layout(m) {
 }
 function tip(i) {
   const t = $('tip'), d = els[i], r = $('dock').getBoundingClientRect(), gap = 8 + T + 16 + (d._z - ITEM);
-  t.textContent = d._name; t.style.cssText = '';
-  if (d._id) { const h = document.createElement('span'); h.textContent = '  ·  right-click to delete'; h.style.color = '#8e8e93'; h.style.fontWeight = '500'; t.append(h); }
+  t.style.cssText = ''; t.replaceChildren(); const nm = document.createElement('b'); nm.textContent = d._name; t.append(nm);
+  if (d._id) { const h = document.createElement('small'); h.textContent = 'Right-click for options'; t.append(h); }
+  t.style.maxWidth = (st.side === 'bottom' ? 280 : Math.max(90, innerWidth - gap - 12)) + 'px';
   if (st.side === 'left') { t.style.left = gap + 'px'; t.style.top = r.top + d._c + 'px'; t.style.transform = 'translateY(-50%)'; }
   else if (st.side === 'right') { t.style.right = gap + 'px'; t.style.top = r.top + d._c + 'px'; t.style.transform = 'translateY(-50%)'; }
   else { t.style.bottom = gap + 'px'; t.style.left = r.left + d._c + 'px'; t.style.transform = 'translateX(-50%)'; }

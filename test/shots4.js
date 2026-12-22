@@ -26,9 +26,15 @@ module.exports = async c => {
   mk('Hacker News', 'HN', null, { folderId: 'f1' }); mk('The Verge', 'Verge', null, { folderId: 'f1' }); mk('Ars Technica', 'Ars', null, { folderId: 'f1' });
   mk('TikTok - Make Your Day', 'TikTok'); mk('emote2ss - animated WEBP', 'Emote'); const cur = mk('007 - Google Search', 'Google'); c.activate(cur.id);
   await z(800);
-  c.settings().theme = 'dark'; c.runAction('sidebar:docked'); await z(1500); grab('1-docked-dark');
+  c.settings().theme = 'dark'; c.runAction('sidebar:docked'); await z(1500); grab('1-docked-dark'); c.runAction('podtheme'); await z(1500); grab('5-picker'); await c.tpV().webContents.executeJavaScript("document.getElementById('x').click()"); await z(600);
   c.settings().theme = 'light'; c.runAction('sidebar:docked'); await z(1500); grab('2-docked-light');
+  await c.sbV().webContents.executeJavaScript(`document.querySelectorAll('.tab')[2].dispatchEvent(new MouseEvent('mouseenter'))`); await z(900); grab('5-hover-card-light');
+  await c.sbV().webContents.executeJavaScript(`document.querySelectorAll('.tab')[2].dispatchEvent(new MouseEvent('mouseleave'))`); await z(400); c.settings().theme = 'dark'; c.runAction('sidebar:docked'); await z(1200);
+  await c.sbV().webContents.executeJavaScript(`document.querySelectorAll('.tab')[3].dispatchEvent(new MouseEvent('mouseenter'))`); await z(900); grab('6-hover-card-dark');
+  await c.sbV().webContents.executeJavaScript(`document.querySelectorAll('.tab')[3].dispatchEvent(new MouseEvent('mouseleave'))`); await z(400);
   c.settings().theme = 'dark'; c.runAction('sidebarside:right'); await z(1200); grab('3-right');
   c.runAction('sidebarside:left'); c.runAction('sidebar:auto'); await z(900); cx = 1; cy = 400; await z(1500); grab('4-auto-peek');
+  c.runAction('sidebar:off'); c.runAction('dock:left'); await z(600); cx = 3; cy = 400; await z(1500);
+  await c.podsV().webContents.executeJavaScript(`(()=>{const r=document.getElementById('dock').getBoundingClientRect(),e=new MouseEvent('mousemove',{clientX:20,clientY:r.top+12+52*1+22,bubbles:true});document.getElementById('dock').dispatchEvent(e)})()`); await z(600); grab('6-dock-tip');
   c.app.exit(0);
 };

@@ -106,11 +106,25 @@ module.exports = async c => {
     const [W, H] = c.win().getContentSize(); c.runAction('sidebar:docked'); await z(1000);
     const v = c.sbV(); if (!v) return false; const js = s => v.webContents.executeJavaScript(s), w = v.getBounds().width;
     const rows = await js('document.querySelectorAll(".tab").length'), pods = await js('document.querySelectorAll(".pd").length');
-    const docked = c.pageBounds().x === w && v.getBounds().x === 0 && c.sbS() === 1 && rows > 0 && pods > 0;
-    c.runAction('sidebarside:right'); await z(500); const right = c.pageBounds().x === 8 && v.getBounds().x === W - w; c.runAction('sidebarside:left');
+    const tb = c.tbV(), docked = c.pageBounds().x === w && c.pageBounds().y === 36 && !!tb && tb.getBounds().height === 36 && tb.getBounds().x === w && v.getBounds().x === 0 && c.sbS() === 1 && rows > 0 && pods > 0;
+    await js('document.querySelector(".tab").dispatchEvent(new MouseEvent("mouseenter"))'); await z(900); const tip = !!c.tipV() && c.tipV().getVisible(); await js('document.querySelector(".tab").dispatchEvent(new MouseEvent("mouseleave"))');
+    c.runAction('sidebarside:right'); await z(500); const right = c.pageBounds().x === 8 && v.getBounds().x === W - w && c.tbV().getBounds().x === 0; c.runAction('sidebarside:left');
     c.runAction('sidebar:auto'); await z(600); const auto = c.pageBounds().x === 0 && c.sbS() === 0;
     const back = cursorAt(1, H / 2); await z(900); const peek = c.sbS() === 2; back();
-    c.runAction('sidebar:off'); await z(600); return docked && right && auto && peek && c.sbS() === 0 && c.pageBounds().x === 0;
+    c.runAction('sidebar:off'); await z(600); return tip && docked && right && auto && peek && c.sbS() === 0 && c.pageBounds().x === 0;
+  });
+  await check('App color and the pod theme picker drive the gradient', async () => {
+    const st = c.settings(), before = c.tint().css, app0 = st.appColor;
+    st.appColor = '#ff3366'; c.runAction('sidebarside:left'); c.runAction('sidebar:off'); await z(300);
+    const viaApp = c.tint().color === '#ff3366' && c.tint().css !== before; st.appColor = app0 || '';
+    c.runAction('podtheme'); await z(1200); const v = c.tpV(); if (!v) return false; const js = s => v.webContents.executeJavaScript(s);
+    const open = await js('document.querySelectorAll(".dot").length === 2 && !!document.getElementById("wheel")');
+    await js('document.querySelectorAll("#pre button")[1].click()'); await z(500); const prev = c.tint().color === '#ff8a5c';
+    await js('document.getElementById("x").click()'); await z(500); const cancelled = c.tint().color !== '#ff8a5c' && !c.tpV().getVisible();
+    c.runAction('podtheme'); await z(900); await js('document.querySelectorAll("#pre button")[2].click()'); await z(400); await js('document.getElementById("done").click()'); await z(500);
+    const sp = c.S.spaces.find(s => s.id === c.S.activeSpace), kept = !!sp.theme && sp.theme.a === '#2f9bff' && sp.color === '#2f9bff' && c.tint().color === '#2f9bff';
+    delete sp.theme; sp.color = '#3b6df6';
+    return viaApp && open && prev && cancelled && kept;
   });
   await check('compact capsule shows without hover, stays small, hides for Spotlight', async () => {
     const [W, H] = c.win().getContentSize(), back = cursorAt(W / 2, 400); c.runAction('islandmode:always'); await z(300);
