@@ -1,7 +1,7 @@
 {
   "name": "orca",
   "productName": "Orca",
-  "version": "3.14.4",
+  "version": "3.14.5",
   "description": "Orca - a calmer browser",
   "main": "main.js",
   "scripts": {
