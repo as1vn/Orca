@@ -53,12 +53,16 @@
   <div class="card">
     <div class="row"><div><b>Tab pill</b><small>The black capsule at the top with your current tab. Hover it to see every tab.</small></div>
       <select data-key="islandMode"><option value="always">Always visible</option><option value="hover">Only on hover</option><option value="off">Off</option></select></div>
+    <div class="row"><div><b>Live activities</b><small>A small island for downloads, music and quick confirmations, when the tab pill is not on screen.</small></div>
+      <label class="sw"><input type="checkbox" data-key="liveActivities"><i></i></label></div>
     <div class="row"><div><b>Pod dock</b><small>Where the pod switcher sits. Hover the edge to open it.</small></div>
       <select data-key="podDock"><option value="left">Left</option><option value="right">Right</option><option value="bottom">Bottom</option><option value="off">Off</option></select></div>
     <div class="row"><div><b>Sidebar</b><small>Vertical tabs like Arc or Zen: favourites, pinned tabs, your pod’s tabs. Turns the pod dock off.</small></div>
       <select data-key="sidebarMode"><option value="off">Off</option><option value="docked">Always visible</option><option value="auto">Auto-hide (peeks on hover)</option></select></div>
     <div class="row"><div><b>Sidebar side</b><small>Ctrl+B switches between always visible and auto-hide.</small></div>
       <select data-key="sidebarSide"><option value="left">Left</option><option value="right">Right</option></select></div>
+    <div class="row"><div><b>Window material (experimental)</b><small>Windows 11 Mica or Acrylic behind the sidebar. Needs the sidebar set to Always visible.</small></div>
+      <select data-key="winMaterial"><option value="off">Off</option><option value="mica">Mica</option><option value="acrylic">Acrylic</option></select></div>
     <div class="row"><div><b>Dock at rest</b><small>What you see until you hover the edge.</small></div>
       <select data-key="podIdle"><option value="dots">A thin strip of dots</option><option value="hidden">Hidden</option></select></div>
   </div>
@@ -75,6 +79,8 @@
       <select data-key="sleepMinutes" data-num><option value="0">Never</option><option value="5">After 5 minutes</option><option value="10">After 10 minutes</option><option value="30">After 30 minutes</option><option value="60">After 1 hour</option></select></div>
     <div class="row"><div><b>Dive blocklist</b><small>Sites blocked while you are in a dive (comma-separated). Empty uses the default list.</small></div><input type="text" class="txt" data-key="diveBlock" placeholder="tiktok.com, instagram.com…" spellcheck="false"></div>
     <div class="row"><div><b>Default browser</b><small>Open Windows settings to make Orca your default browser.</small></div><button class="btn" id="defBrowser">Make default</button></div>
+    <div class="row"><div><b>Recent sites on new tab</b><small>Tiles under the search box.</small></div>
+      <label class="sw"><input type="checkbox" data-key="newtabRecent"><i></i></label></div>
     <div class="row"><div><b>Restore tabs on startup</b><small>Pinned tabs and favourites always come back.</small></div>
       <label class="sw"><input type="checkbox" data-key="restoreTabs"><i></i></label></div>
   </div>

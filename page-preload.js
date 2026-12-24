@@ -12,7 +12,7 @@ if (/\/ui\/settings\.html$/.test(here)) contextBridge.exposeInMainWorld('orcaSet
   onUpdate: cb => ipcRenderer.on('update:status', (_, s) => cb(s)),
 });
 if (/\/ui\/settings\.html$/.test(here)) contextBridge.exposeInMainWorld('orcaExtras', { list: k => inv('x:list', k), open: (k, i) => inv('x:open', k, i), clear: () => inv('x:clear') });
-if (/\/newtab\.html$/.test(here)) contextBridge.exposeInMainWorld('orcaNewtab', { get: () => inv('newtab:get'), extra: () => inv('newtab:extra') });
+if (/\/newtab\.html$/.test(here)) contextBridge.exposeInMainWorld('orcaNewtab', { get: () => inv('newtab:get'), extra: () => inv('newtab:extra'), forget: h => inv('newtab:forget', h), hide: () => inv('newtab:hide') });
 if (/\/ui\/history\.html$/.test(here)) contextBridge.exposeInMainWorld('orcaHistory', {
   get: () => inv('history:get'), remove: u => inv('history:remove', u), clear: () => inv('history:clear'), open: (u, n) => inv('history:open', u, n),
 });

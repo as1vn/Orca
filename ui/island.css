@@ -3,7 +3,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;font:500 1
 /* a wide, low bar joined to the top edge, like the notch: one black shape that morphs */
 #pill{position:fixed;left:50%;top:0;width:230px;height:34px;border-radius:0 0 18px 18px;background:#000;transform:translate(-50%,-40px);opacity:0;transition:width .55s var(--spring),height .5s var(--spring),border-radius .5s var(--spring),transform .45s var(--spring),opacity .15s,box-shadow .4s}
 body.on #pill{opacity:1;transform:translate(-50%,0)}
-body.big #pill{width:var(--w,520px);height:var(--h,64px);border-radius:0 0 26px 26px;box-shadow:0 12px 26px rgba(0,0,0,.34)}
+body.big #pill{width:var(--w,520px);height:var(--h,104px);border-radius:0 0 26px 26px;box-shadow:0 12px 26px rgba(0,0,0,.34)}
 #clip{position:absolute;inset:0;overflow:hidden;border-radius:inherit}
 .fl{position:absolute;top:0;width:16px;height:16px;transition:opacity .3s}
 .fl.l{left:-16px;background:radial-gradient(circle at 0 100%,transparent 15.5px,#000 16px)}
@@ -64,3 +64,27 @@ body.med #media{display:flex}body.med:not(.fx) #time{display:none}body.med #txt{
 #media #mp{width:32px;height:32px;background:#fff}#media #mp:hover{background:#e5e5ea}#media #mp svg{fill:#000}
 #media .ps{display:none}body.pl #media .ps{display:inline}body.pl #media .pp{display:none}
 #media button[hidden]{display:none}
+
+/* quick actions under the tabs */
+#acts{flex:none;height:34px;display:flex;align-items:center;gap:2px;padding:0 12px 6px}#acts .sp{flex:1}
+#acts button{all:unset;box-sizing:border-box;width:30px;height:28px;border-radius:9px;display:grid;place-items:center;cursor:pointer;color:#d8d8de;transition:background .15s,transform .2s var(--spring)}
+#acts button:hover{background:#1c1c1e;color:#fff}#acts button:active{transform:scale(.86)}#acts button[disabled]{opacity:.3;pointer-events:none}
+#acts svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#acts [data-q=star].on svg{fill:#ffc53d;stroke:#ffc53d}#acts .busy svg{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+#acts #qpod{width:auto;max-width:112px;display:flex;align-items:center;gap:6px;padding:0 10px;margin-left:6px;background:#1c1c1e}
+#qpod i{flex:none;width:9px;height:9px;border-radius:50%}#qpod b{font-weight:600;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* light mode: the whole island turns white */
+body.lt{color:#1b1b1f;--grey:#6e6e76}
+body.lt #pill{background:#fff}body.lt.on #pill{box-shadow:0 2px 12px rgba(0,0,0,.14)}body.lt.big #pill{box-shadow:0 14px 34px rgba(0,0,0,.18)}
+body.lt .fl.l{background:radial-gradient(circle at 0 100%,transparent 15.5px,#fff 16px)}body.lt .fl.r{background:radial-gradient(circle at 100% 100%,transparent 15.5px,#fff 16px)}
+body.lt .art,body.lt .t,body.lt #acts #qpod{background:#eeeef2}
+body.lt .t.act{box-shadow:0 0 0 2px #fff,0 0 0 3.5px var(--accent,#3b6df6)}
+body.lt .t i{background:#c7c7cc;color:#1b1b1f;box-shadow:0 0 0 2px #fff}body.lt .t i:hover{background:var(--red);color:#fff}body.lt .t.snd::after{box-shadow:0 0 0 2px #fff}
+body.lt .t.dots{color:#1b1b1f}body.lt.more .t.dots{background:#1b1b1f;color:#fff}
+body.lt #acts button{color:#3a3a42}body.lt #acts button:hover,body.lt #media button:hover{background:#eeeef2;color:#000}
+body.lt #media svg{fill:#1b1b1f}body.lt #media #mp{background:#1b1b1f}body.lt #media #mp svg{fill:#fff}
+body.lt.fx #ctime,body.lt.fx #time{color:#1b1b1f}
+body.lt .aw::before{background:conic-gradient(var(--blue) calc(var(--dl,0)*360deg),rgba(0,0,0,.12) 0)}
+
+/* Fluent icons are filled shapes */
+#acts svg,#mute svg,#acts [data-q=star].on svg{stroke:none}#acts svg{fill:currentColor}#acts .sf{display:none}#acts [data-q=star].on{color:#ffc53d}#acts [data-q=star].on svg{fill:#ffc53d}#acts .on .sf{display:inline}#acts .on .so{display:none}

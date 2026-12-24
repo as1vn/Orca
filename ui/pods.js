@@ -29,7 +29,7 @@ $('dock').onmousemove = e => {
 };
 $('dock').onmouseleave = () => { if (st) layout(null); $('tip').classList.remove('on'); };
 orca.on('dock', s => {
-  st = s; B.classList.toggle('calm', s.calm); B.classList.toggle('lite', s.lite); B.classList.toggle('mk', s.creating);
+  st = s; B.classList.toggle('lt', !s.dark); B.classList.toggle('calm', s.calm); B.classList.toggle('lite', s.lite); B.classList.toggle('mk', s.creating);
   B.classList.toggle('l', s.side === 'left'); B.classList.toggle('r', s.side === 'right'); B.classList.toggle('b', s.side === 'bottom');
   B.style.setProperty('--len', s.len + 'px');
   B.classList.toggle('mo', !!s.moreOpen);

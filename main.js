@@ -301,7 +301,7 @@ function activate(id) {
   const tab = findTab(id);
   if (!tab) return;
   if (S.split && !S.split.includes(id)) S.split = null;
-  if (tab.kind !== 'fav' && tab.spaceId !== S.activeSpace) S.activeSpace = tab.spaceId;
+  if (tab.spaceId !== S.activeSpace) S.activeSpace = tab.spaceId;
   S.activeTab = id;
   tab.lastActive = Date.now();
   visibleIds().forEach(i => { const t = findTab(i); if (t) ensureView(t); });
@@ -513,6 +513,7 @@ ipcMain.handle('settings:set', (e, k, v) => {
   if (k === 'adblock' && !['off', 'standard', 'strict'].includes(v)) return false;
   if (k === 'effects' && !['full', 'balanced', 'off'].includes(v)) return false;
   if (k === 'sidebarMode' && !['off', 'docked', 'auto'].includes(v)) return false;
+  if (k === 'winMaterial' && !['off', 'mica', 'acrylic'].includes(v)) return false;
   if (k === 'sidebarSide' && !['left', 'right'].includes(v)) return false;
   if (k === 'islandMode' && !['always', 'hover', 'off'].includes(v)) return false;
   if (k === 'podDock' && !['left', 'right', 'bottom', 'off'].includes(v)) return false;
@@ -656,13 +657,19 @@ const actions = {
     const to = toId ? findTab(toId) : null;
     S.tabs = S.tabs.filter(t => t !== f);
     const k = to ? to.kind : (kind || 'tab');
-    if (k !== 'fav') f.spaceId = S.activeSpace;
+    f.spaceId = S.activeSpace;
     if (k !== 'tab' && !f.pinUrl) f.pinUrl = f.url;
     if (k === 'tab') delete f.pinUrl;
     f.kind = k;
     if (to && to.folderId) f.folderId = to.folderId; else delete f.folderId;
     S.tabs.splice(to ? S.tabs.indexOf(to) : S.tabs.length, 0, f);
     push();
+  },
+  toPod: (id, pod) => {
+    const t = findTab(id), sp = S.spaces.find(s => s.id === pod); if (!t || !sp || t.spaceId === pod) return;
+    const was = S.activeTab === id; sleepingAt.set(t, Date.now()); destroyView(id); delete t.folderId; t.spaceId = pod; if (S.split && S.split.includes(id)) S.split = null;
+    if (was) { const next = S.tabs.find(x => x.id !== id && x.kind !== 'fav' && x.spaceId === S.activeSpace); if (next) activate(next.id); else { S.activeTab = null; newTab(); } } else layout();
+    push(); toast('Moved to ' + sp.name);
   },
   restore: id => {
     const a = S.archive.find(x => x.id === id);
@@ -835,7 +842,7 @@ function openCmd(mode) {
   sendOv(cmdV, 'open', {
     mode, dark: isDark(), fx: settings.effects, calm: !!settings.reduceMotion, engine: ENGINE_NAMES[settings.searchEngine] || 'Google',
     text: mode === 'current' && cur && !isInternal(cur.url) ? cur.url : '',
-    tabs: S.tabs.filter(t => t.url !== NEWTAB).map(t => ({ id: t.id, kind: t.kind, title: t.title, url: t.url.startsWith(SETTINGS_URL) ? 'orca://settings' : t.url.startsWith(HISTORY_URL) ? 'orca://history' : t.url, favicon: t.favicon, space: t.kind === 'fav' ? 'Favourites' : spaceName(t.spaceId) })),
+    tabs: S.tabs.filter(t => t.url !== NEWTAB && t.spaceId === S.activeSpace).map(t => ({ id: t.id, kind: t.kind, title: t.title, url: t.url.startsWith(SETTINGS_URL) ? 'orca://settings' : t.url.startsWith(HISTORY_URL) ? 'orca://history' : t.url, favicon: t.favicon, space: t.kind === 'fav' ? 'Favourites' : spaceName(t.spaceId) })),
     history: S.history.filter(h => (h.space || S.spaces[0].id) === S.activeSpace).slice(0, 200).map(h => ({ url: h.url, title: h.title })),
     actions: cmdActions(), notes: SD.notes.slice(0, 100), scenes: Object.entries(SD.scenes).map(([name, u]) => ({ name, n: u.length })), clips: clipList(), activeSpace: S.activeSpace, pods: S.spaces.map(s => ({ id: s.id, name: s.name, sep: !!s.profile && s.profile !== 'default', n: S.tabs.filter(t => t.spaceId === s.id).length })),
   });
@@ -2244,8 +2251,15 @@ ipcMain.handle('newtab:extra', e => {
     seen.add(host); recent.push({ url: h.url, title: h.title || host, host });
     if (recent.length === 4) break;
   }
-  return { accent: podColor(), recent };
+  return { accent: podColor(), recent: settings.newtabRecent ? recent : [] };
 });
+Object.assign(DEFAULTS, { newtabRecent: true });
+// × on a start page tile forgets that site's history, so it leaves the tiles and the address suggestions
+ipcMain.handle('newtab:forget', (e, host) => {
+  if (!fromNewtab(e) || !host) return false;
+  S.history = S.history.filter(h => !(hostOf(h.url) === host && (h.space || S.spaces[0].id) === S.activeSpace)); save(); return true;
+});
+ipcMain.handle('newtab:hide', e => { if (!fromNewtab(e)) return false; settings.newtabRecent = false; saveSettings(); return true; });
 
 Object.assign(DEFAULTS, { focusUntil: 0, focusSites: ['tiktok.com', 'instagram.com', 'facebook.com', 'x.com', 'twitter.com', 'snapchat.com', 'youtube.com', 'reddit.com'] });
 const FOCUS_PAGE = require('url').pathToFileURL(path.join(__dirname, 'ui', 'focus.html')).href;
@@ -2296,21 +2310,21 @@ app.on('browser-window-created', (e, w) => w.once('ready-to-show', () => {
 
 // ---------- v3.8: the tab pill (top middle) and the hot corner (top left) ----------
 Object.assign(DEFAULTS, { island: true, hotCorner: true, podBar: true, islandMode: 'always', podDock: 'left', podIdle: 'dots' });
-let isleH = 104, isleS = 0, isleShrink = 0; // isleS: 0 hidden, 1 small capsule, 2 full bar
+let isleH = 144, isleS = 0, isleShrink = 0; // isleS: 0 hidden, 1 small capsule, 2 full bar
 const isleMode = () => sbMode() === 'docked' ? 'off' : ['always', 'hover', 'off'].includes(settings.islandMode) ? settings.islandMode : 'always';
 let isleV = null, isleOn = false, isleDwell = 0, isleAway = 0, cornerDwell = 0, cornerArmed = true, isleT = null;
-const isleTabs = () => S.tabs.filter(t => t.kind === 'fav' || t.spaceId === S.activeSpace);
+const isleTabs = () => S.tabs.filter(t => t.spaceId === S.activeSpace);
 function fillIsle() {
   const list = isleTabs(), W = win.getContentSize()[0], pw = Math.max(380, Math.min(520, W - 300));
   isleV.setBounds(isleS === 2 || Date.now() < isleShrink ? { x: Math.round((W - pw) / 2) - 24, y: 0, width: pw + 48, height: isleH } : { x: Math.round((W - 270) / 2), y: 0, width: 270, height: 38 });
-  sendOv(isleV, 'tabs', { accent: podColor(), calm: !!settings.reduceMotion, lite: settings.effects === 'off', w: pw, dl: dlFrac(), dive: diveInfo(), media: mediaInfo(), tabs: list.map(t => { const wc = views.get(t.id)?.webContents; return { id: t.id, title: String(t.title || t.url || 'Tab'), icon: t.favicon || '', host: /^https?:/.test(t.url) ? new URL(t.url).hostname.replace(/^www\./, '') : '', active: t.id === S.activeTab, audible: !!wc?.isCurrentlyAudible(), muted: !!wc?.audioMuted }; }) });
+  sendOv(isleV, 'tabs', { accent: podColor(), calm: !!settings.reduceMotion, lite: settings.effects === 'off', w: pw, dark: nativeTheme.shouldUseDarkColors, quick: quickInfo(), dl: dlFrac(), dive: diveInfo(), media: mediaInfo(), tabs: list.map(t => { const wc = views.get(t.id)?.webContents; return { id: t.id, title: String(t.title || t.url || 'Tab'), icon: t.favicon || '', host: /^https?:/.test(t.url) ? new URL(t.url).hostname.replace(/^www\./, '') : '', active: t.id === S.activeTab, audible: !!wc?.isCurrentlyAudible(), muted: !!wc?.audioMuted }; }) });
 }
 function setIsle(s) {
   if (s === isleS) return;
   const was = isleS; isleS = s; isleOn = s === 2; isleAway = 0; isleDwell = 0; clearTimeout(isleT);
-  if (!s) { isleH = 104; if (alive(isleV)) { sendOv(isleV, 'show', 0); isleT = setTimeout(() => { if (alive(isleV) && !isleS) isleV.setVisible(false); }, 260); } return; }
+  if (!s) { isleH = 144; if (alive(isleV)) { sendOv(isleV, 'show', 0); isleT = setTimeout(() => { if (alive(isleV) && !isleS) isleV.setVisible(false); }, 260); } return; }
   if (!alive(isleV)) isleV = makeOverlay('island.html');
-  if (was === 2) { isleH = 104; isleShrink = Date.now() + 380; setTimeout(() => { if (alive(isleV) && isleS === 1) fillIsle(); }, 400); }
+  if (was === 2) { isleH = 144; isleShrink = Date.now() + 380; setTimeout(() => { if (alive(isleV) && isleS === 1) fillIsle(); }, 400); }
   win.contentView.addChildView(isleV); fillIsle(); isleV.setVisible(true); sendOv(isleV, 'show', s);
 }
 const showIsle = () => setIsle(2), hideIsle = () => setIsle(0), calmIsle = () => setIsle(isleMode() === 'always' ? 1 : 0);
@@ -2339,8 +2353,9 @@ ipcMain.on('ov', (e, name, p) => {
   if (!alive(isleV) || e.sender !== isleV.webContents) return;
   if (name === 'go' && findTab(String(p))) activate(String(p));
   else if (name === 'shut' && findTab(String(p))) closeTab(String(p));
-  else if (name === 'size') { isleH = Math.max(104, Math.min(360, Number(p) || 104)); }
+  else if (name === 'size') { isleH = Math.max(144, Math.min(400, Number(p) || 144)); }
   else if (name === 'mute') { const wc = views.get(String(p))?.webContents; if (wc) wc.audioMuted = !wc.audioMuted; }
+  else if (name === 'q') return quickDo(String(p));
   else if (name === 'media' && ['toggle', 'next', 'prev'].includes(p)) mediaDo(p);
   else if (name === 'new') { hideIsle(); return openCmd('new'); }
   if (isleS) { win.contentView.addChildView(isleV); fillIsle(); activeWC()?.focus(); }
@@ -2359,6 +2374,33 @@ runAction = name => {
   if (name !== 'island' && name !== 'hotcorner') return _runActionIsle(name);
   const k = name === 'island' ? 'island' : 'hotCorner'; settings[k] = !settings[k]; saveSettings(); if (!settings.island) hideIsle();
 };
+
+// ---------- v3.20: live activities, a small island that only appears when something happens ----------
+Object.assign(DEFAULTS, { liveActivities: true });
+let liveV = null, liveT = null, liveGo = null, liveSong = '';
+const liveDl = new Set();
+function live(d, ms = 2400, go = null) {
+  if (!settings.liveActivities || !win || win.isDestroyed() || !win.isVisible() || fsTab || cmdOpen || isleS) return false;
+  if (!alive(liveV)) liveV = makeOverlay('live.html');
+  const b = views.get(S.activeTab)?.getBounds(), W = win.getContentSize()[0], mid = b && b.width ? b.x + b.width / 2 : W / 2;
+  win.contentView.addChildView(liveV); liveV.setBounds({ x: Math.round(mid - 160), y: 0, width: 320, height: 52 }); liveV.setVisible(true); liveGo = go;
+  sendOv(liveV, 'live', { ...d, calm: !!settings.reduceMotion });
+  clearTimeout(liveT); liveT = setTimeout(() => { if (!alive(liveV)) return; sendOv(liveV, 'live', null); liveT = setTimeout(() => { if (alive(liveV)) liveV.setVisible(false); }, 380); }, ms);
+  return true;
+}
+const _toastLive = toast;
+toast = function (m) { if (!live({ k: /^(Couldn|Can)/.test(m) ? 'fail' : 'note', text: String(m) })) return _toastLive.apply(this, arguments); };
+setInterval(() => {
+  for (const d of S.downloads || []) {
+    const page = () => runAction('downloads');
+    if (d.state === 'progress') { liveDl.add(d.id); const v = d.total ? Math.round(d.received / d.total * 100) : 0; live({ k: 'download', text: d.name, right: d.total ? v + '%' : '', value: v }, 1500, page); }
+    else if (liveDl.delete(d.id)) { const bad = /cancel|interrupt|fail/.test(d.state); live({ k: bad ? 'fail' : 'done', text: d.name, right: bad ? 'Stopped' : 'Downloaded' }, 3200, page); }
+  }
+  const m = mediaInfo(), t = m && m.playing && findTab(mediaTab), key = t ? t.id + t.title : '';
+  if (key && key !== liveSong && t.id !== S.activeTab && live({ k: 'track', text: t.title, icon: t.favicon || '' }, 3500, () => activate(t.id))) liveSong = key;
+  if (!key) liveSong = '';
+}, 700);
+ipcMain.on('ov', (e, name) => { if (alive(liveV) && e.sender === liveV.webContents && name === 'open' && liveGo) liveGo(); });
 
 // ---------- v3.12: the pod dock (left / right / bottom, Mac-style) ----------
 const dockSide = () => sbMode() !== 'off' ? 'off' : ['left', 'right', 'bottom', 'off'].includes(settings.podDock) ? settings.podDock : 'left';
@@ -2382,7 +2424,7 @@ function dockBounds(state) {
 function fillDock() {
   podsV.setBounds(dockBounds(podsS === 2 || Date.now() < podsShrink ? 2 : 1));
   sendOv(podsV, 'dock', { side: dockSide(), creating: podsMaking, calm: !!settings.reduceMotion, lite: settings.effects === 'off', len: dockLen(),
-    ...dockPods(), moreOpen: podsMore });
+    dark: nativeTheme.shouldUseDarkColors, ...dockPods(), moreOpen: podsMore });
 }
 function setDock(s) {
   if (s === podsS || !win || win.isDestroyed()) return;
@@ -2481,7 +2523,7 @@ function mediaDo(op) {
   for (const ms of [400, 1400]) setTimeout(() => { if (isleS && alive(isleV)) fillIsle(); }, ms);
 }
 setInterval(async () => {
-  const wc = isleS === 2 && mediaTab && views.get(mediaTab)?.webContents; if (!wc || wc.isDestroyed()) return;
+  const wc = (isleS === 2 || sbS) && mediaTab && views.get(mediaTab)?.webContents; if (!wc || wc.isDestroyed()) return;
   try {
     const r = await wc.executeJavaScript(`(()=>{const q=a=>a.some(x=>document.querySelector(x));return{next:q(${JSON.stringify(MEDIA_NEXT)}),prev:q(${JSON.stringify(MEDIA_PREV)})}})()`);
     if (r.next !== mediaProbe.next || r.prev !== mediaProbe.prev) { mediaProbe = r; if (isleS && alive(isleV)) fillIsle(); }
@@ -2492,7 +2534,12 @@ const _raiseChromeBars = raiseChrome;
 raiseChrome = function () { try { if (isleS && alive(isleV)) win.contentView.addChildView(isleV); if (podsS && alive(podsV)) win.contentView.addChildView(podsV); } catch {} return _raiseChromeBars.apply(this, arguments); };
 
 // ---------- v3.14: the sidebar (optional: Settings → Appearance → Sidebar) ----------
-Object.assign(DEFAULTS, { sidebarMode: 'off', sidebarSide: 'left' });
+Object.assign(DEFAULTS, { sidebarMode: 'off', sidebarSide: 'left', winMaterial: 'off' });
+// Windows 11 Mica / Acrylic behind the docked sidebar (experimental, needs 22H2 or newer)
+const winMat = () => process.platform === 'win32' && ['mica', 'acrylic'].includes(settings.winMaterial) && sbMode() === 'docked' && !fsTab ? settings.winMaterial : 'none';
+const winBg = c => win.setBackgroundColor(winMat() === 'none' ? c : '#00000000');
+let matNow = 'none';
+function syncMaterial() { const m = winMat(); if (m === matNow || !win.setBackgroundMaterial) return; matNow = m; try { win.setBackgroundMaterial(m); } catch {} }
 const sbMode = () => ['docked', 'auto'].includes(settings.sidebarMode) ? settings.sidebarMode : 'off';
 const sbSide = () => settings.sidebarSide === 'right' ? 'right' : 'left';
 const sbW = () => Math.min(380, Math.max(220, Math.round(settings.sidebarWidth || 270)));
@@ -2532,14 +2579,15 @@ function sbTint() {
 let sbPaintKey = '';
 function sbPaint(on) {
   if (!win || win.isDestroyed()) return;
-  const t = sbTint(), key = on ? t.css + t.grain : ''; if (key === sbPaintKey) return; sbPaintKey = key;
-  win.webContents.executeJavaScript(`(()=>{const b=document.getElementById('bg');if(b){b.style.background=${JSON.stringify(on ? t.css : '')};b.style.setProperty('--grain',${(t.grain * 0.16).toFixed(3)});b.classList.toggle('on',${!!on})}})()`).catch(() => { sbPaintKey = ''; });
+  const t = sbTint(), mat = winMat() !== 'none', key = on ? t.css + t.grain + mat : ''; if (key === sbPaintKey) return; sbPaintKey = key;
+  const fade = on && sbPaintSpace !== S.activeSpace && !settings.reduceMotion; sbPaintSpace = S.activeSpace;
+  win.webContents.executeJavaScript(`(()=>{document.documentElement.style.background=document.body.style.background='${on && mat ? 'transparent' : ''}';const b=document.getElementById('bg');if(b)b.style.opacity='${on && mat ? 0.72 : ''}';if(b){if(${fade}&&b.style.background){const o=document.createElement('div');o.style.cssText='position:fixed;inset:0;pointer-events:none';o.style.background=b.style.background;b.after(o);o.animate([{opacity:1},{opacity:0}],{duration:480,easing:'ease'}).onfinish=()=>o.remove();}b.style.background=${JSON.stringify(on ? t.css : '')};b.style.setProperty('--grain',${(t.grain * 0.16).toFixed(3)});b.classList.toggle('on',${!!on})}})()`).catch(() => { sbPaintKey = ''; });
 }
 const sbBounds = () => { const [W, H] = win.getContentSize(), w = sbW(); return { x: sbSide() === 'left' ? 0 : W - w, y: 0, width: w, height: H }; };
 function sbNav(t, w) { return t ? { back: !!w && w.navigationHistory.canGoBack(), fwd: !!w && w.navigationHistory.canGoForward(), loading: !!w && w.isLoading(), url: t.url, title: String(t.title || ''), host: sbHost(t.url), secure: /^https:/i.test(t.url), zoom: w ? Math.round(w.getZoomFactor() * 100) : 100, newtab: t.url === NEWTAB, internal: isInternal(t.url) } : null; }
 function fillSb() {
   if (!alive(sbV) || !sbS) return;
-  if (sbMode() === 'docked' && !fsTab) { sbPaint(true); win.setBackgroundColor(sbTint().solid); fillTb(); }
+  if (sbMode() === 'docked' && !fsTab) { sbPaint(true); winBg(sbTint().solid); fillTb(); }
   const tint = sbTint(), sp = S.spaces.find(s => s.id === S.activeSpace) || S.spaces[0], live = x => { const w = views.get(x.id) && views.get(x.id).webContents; return w && !w.isDestroyed() ? w : null; };
   const item = x => { const w = live(x); return { id: x.id, title: String(x.title || x.url || 'Tab').slice(0, 120), icon: x.favicon || '', host: sbHost(x.url), active: x.id === S.activeTab, loading: !!w && w.isLoading(), audible: !!w && w.isCurrentlyAudible(), muted: !!w && w.isAudioMuted(), asleep: !w, folderId: x.folderId || '' }; };
   const mine = S.tabs.filter(t => t.kind !== 'fav' && t.spaceId === S.activeSpace), t = findTab(S.activeTab), w = t && live(t);
@@ -2547,8 +2595,8 @@ function fillSb() {
     side: sbSide(), w: sbW(), mode: sbMode(), float: sbS === 2, calm: !!settings.reduceMotion, dark: tint.dark, tint: tint.color, bg: tint.solid, grad: tint.css,
     pod: { id: sp.id, name: sp.name, color: sp.color, icon: sp.icon || '' },
     pods: S.spaces.map(s => ({ id: s.id, name: s.name, color: s.color, icon: s.icon || '', active: s.id === S.activeSpace })),
-    nav: sbNav(t, w), tb: sbMode() === 'docked' && !fsTab,
-    fav: S.tabs.filter(x => x.kind === 'fav').map(item), pinned: mine.filter(x => x.kind === 'pinned').map(item), tabs: mine.filter(x => x.kind === 'tab').map(item),
+    player: playerInfo(), nav: sbNav(t, w), tb: sbMode() === 'docked' && !fsTab,
+    fav: S.tabs.filter(x => x.kind === 'fav' && x.spaceId === S.activeSpace).map(item), pinned: mine.filter(x => x.kind === 'pinned').map(item), tabs: mine.filter(x => x.kind === 'tab').map(item),
     folders: (S.folders || []).filter(f => f.spaceId === S.activeSpace).map(f => ({ id: f.id, kind: f.kind, name: f.name, open: f.open !== false })),
     closed: closedStack.map((c, i) => ({ i, title: c.title || c.url, icon: c.favicon || '', host: sbHost(c.url), spaceId: c.spaceId })).filter(c => c.spaceId === S.activeSpace).slice(-12).reverse(),
     archived: (S.archive || []).filter(a => a.spaceId === S.activeSpace).slice(0, 12).map(a => ({ id: a.id, title: a.title || a.url, icon: a.favicon || '', host: sbHost(a.url) })),
@@ -2581,8 +2629,9 @@ function syncSidebar() {
   if (!win || win.isDestroyed()) return;
   if (sbBg0 === null) sbBg0 = win.getBackgroundColor();
   const m = sbMode();
-  if (m === 'docked' && !fsTab) { win.setBackgroundColor(sbTint().solid); sbPaint(true); setSb(1); }
-  else { win.setBackgroundColor(sbBg0); sbPaint(false); if (m === 'off' || fsTab || sbS === 1) setSb(0); }
+  syncMaterial();
+  if (m === 'docked' && !fsTab) { winBg(sbTint().solid); sbPaint(true); setSb(1); }
+  else { winBg(sbBg0); sbPaint(false); if (m === 'off' || fsTab || sbS === 1) setSb(0); }
   layout(); if (sbS && alive(sbV)) { sbV.setBounds(sbBounds()); fillSb(); }
 }
 function sbPointer(x, y) {
@@ -2590,7 +2639,7 @@ function sbPointer(x, y) {
   const [W, H] = win.getContentSize(), busyUi = cmdOpen || !!fsTab || !!dragging, w = sbW(), left = sbSide() === 'left';
   if (fsTab || (busyUi && sbS === 2)) { if (sbS) setSb(0); return; }
   const inside = left ? x <= w + 14 : x >= W - w - 14, edge = left ? x >= -2 && x <= 3 : x >= W - 3 && x <= W + 2;
-  if (sbS === 2) { if ((inside && y >= -4 && y <= H + 4) || sbMenuOpen) sbAway = 0; else if (++sbAway >= 5) setSb(0); return; }
+  if (sbS === 2) { if ((inside && y >= -4 && y <= H + 4) || sbMenuOpen || sbForm) sbAway = 0; else if (++sbAway >= 5) setSb(0); return; }
   if (!busyUi && edge && y > 14) { if (++sbDwell >= 2) setSb(2); } else sbDwell = 0;
 }
 setInterval(() => {
@@ -2618,14 +2667,24 @@ ipcMain.on('ov', (e, name, p) => {
     sbMenuOpen = true;
     Menu.buildFromTemplate([{ label: 'Rename folder', click: () => sendOv(sbV, 'rename', id) }, { type: 'separator' }, { label: 'Delete folder (keep tabs)', click: () => actions.folderDelete(id) }]).popup({ window: win, callback: () => { sbMenuOpen = false; } });
   }
-  else if (name === 'move' && p && findTab(String(p.id)) && ['fav', 'pinned', 'tab'].includes(p.kind) && (!p.to || findTab(String(p.to)))) actions.reorder(String(p.id), p.to ? String(p.to) : null, p.kind);
+  else if (name === 'dragging') { sbMenuOpen = !!p; return; }
+  else if (name === 'move' && p && findTab(String(p.id))) {
+    const tid = String(p.id), inFolder = f => (S.folders || []).some(x => x.id === f);
+    if (p.pod) actions.toPod(tid, String(p.pod));
+    else if (inFolder(p.folder)) actions.folderAdd(tid, p.folder);
+    else if (['fav', 'pinned', 'tab'].includes(p.kind) && (!p.to || findTab(String(p.to)))) { actions.reorder(tid, p.to ? String(p.to) : null, p.kind); if (inFolder(p.into)) actions.folderAdd(tid, p.into); }
+  }
   else if (name === 'pod' && S.spaces.some(s => s.id === id)) { switchSpace(id); activeWC()?.focus(); }
   else if (name === 'podmenu' && S.spaces.some(s => s.id === id)) {
     sbMenuOpen = true;
-    Menu.buildFromTemplate([{ label: 'Colors & theme…', click: () => openTheme(id) }, { label: 'Edit pod…', click: () => { switchSpace(id); runAction('podedit'); } }, { type: 'separator' }, { label: 'Delete pod', enabled: S.spaces.length > 1, click: () => deleteSpace(id) }]).popup({ window: win, callback: () => { sbMenuOpen = false; } });
+    Menu.buildFromTemplate([{ label: 'Colors & theme…', click: () => openTheme(id) }, { label: 'Edit pod…', click: () => podForm(id) }, { type: 'separator' }, { label: 'Delete pod', enabled: S.spaces.length > 1, click: () => deleteSpace(id) }]).popup({ window: win, callback: () => { sbMenuOpen = false; } });
   }
-  else if (name === 'newpod') runAction('newspace');
+  else if (name === 'newpod') { podForm(); return; }
+  else if (name === 'podsave' && p) { const nm = String(p.name || '').trim().slice(0, 24), col = HEX.test(p.color) ? p.color : '', ic = String(p.icon || '').slice(0, 8); sbForm = false; const sp = S.spaces.find(s => s.id === p.id); if (sp) { actions.editspace(sp.id, nm, col, ic); if (col) { delete sp.theme; save(); } } else if (nm) actions.newspace(nm, col, ic, true); }
+  else if (name === 'formclose') sbForm = false;
   else if (name === 'theme') openTheme(id);
+  else if (name === 'media') mediaDo(id);
+  else if (name === 'clear') clearToday();
   else if (name === 'new') { hideIsle(); openCmd('new'); return; }
   else if (name === 'url') { hideIsle(); openCmd('cmd'); return; }
   else if (name === 'back' && wc) wc.navigationHistory.goBack();
@@ -2642,7 +2701,7 @@ ipcMain.on('ov', (e, name, p) => {
   else if (name === 'menu') {
     sbMenuOpen = true;
     Menu.buildFromTemplate([
-      { label: 'New tab', click: () => { hideIsle(); openCmd('new'); } }, { label: 'New pod…', click: () => runAction('newspace') }, { type: 'separator' },
+      { label: 'New tab', click: () => { hideIsle(); openCmd('new'); } }, { label: 'New pod…', click: () => podForm() }, { type: 'separator' },
       { label: 'Bookmarks', click: () => runAction('bookmarks') }, { label: 'History', click: () => runAction('history') }, { label: 'Downloads', click: () => runAction('downloads') }, { label: 'Orcword (passwords)', click: () => runAction('orcword') }, { type: 'separator' },
       { label: 'Reopen closed tab', click: () => runAction('reopen') }, { label: 'Full screen', click: () => runAction('fullscreen') }, { label: 'Settings', click: () => runAction('settings') },
     ]).popup({ window: win, callback: () => { sbMenuOpen = false; } });
@@ -2707,10 +2766,10 @@ ipcMain.on('ov', (e, name) => {
 });
 
 // ---------- v3.16: pod theme picker (two colours, intensity, grain) ----------
-let tpV = null;
+let tpV = null, tpIcon0 = '', sbPaintSpace = '';
 function themeRefresh() {
   if (!win || win.isDestroyed()) return;
-  if (sbMode() === 'docked' && !fsTab) { sbPaint(true); win.setBackgroundColor(sbTint().solid); }
+  if (sbMode() === 'docked' && !fsTab) { sbPaint(true); winBg(sbTint().solid); }
   if (sbS) fillSb(); fillTb(); push();
 }
 function openTheme(id) {
@@ -2719,23 +2778,26 @@ function openTheme(id) {
   tpPrev = null; const th = themeOf(sp), base = HEX.test(sp.color) ? sp.color : '#3b6df6';
   tpPrev = { id: sp.id, ...th };
   if (!alive(tpV)) tpV = makeOverlay('themepicker.html');
-  const [W, H] = win.getContentSize(), w = 348, h = Math.min(H - 20, 640);
+  const [W, H] = win.getContentSize(), w = 348, h = Math.min(H - 20, 600);
   win.contentView.addChildView(tpV); tpV.setBounds({ x: Math.round((W - w) / 2), y: Math.round((H - h) / 2), width: w, height: h }); tpV.setVisible(true);
-  sendOv(tpV, 'open', { name: sp.name, a: th.a, b: th.b, i: th.i, g: th.g, dark: nativeTheme.shouldUseDarkColors, appColor: !!settings.appColor, defA: base, defB: analogOf(base), layout: sbMode() });
+  tpIcon0 = sp.icon || '';
+  sendOv(tpV, 'open', { icon: tpIcon0, mode: settings.theme, name: sp.name, a: th.a, b: th.b, i: th.i, g: th.g, dark: nativeTheme.shouldUseDarkColors, appColor: !!settings.appColor, defA: base, defB: analogOf(base), layout: sbMode() });
   tpV.webContents.focus();
 }
 function closeTheme(commit) {
   const pv = tpPrev; tpPrev = null;
+  if (!commit && pv) { const s0 = S.spaces.find(s => s.id === pv.id); if (s0) s0.icon = tpIcon0; }
   if (commit && pv) { const sp = S.spaces.find(s => s.id === pv.id); if (sp) { sp.theme = { a: pv.a, b: pv.b, i: pv.i, g: pv.g }; sp.color = pv.a; } }
   if (alive(tpV)) tpV.setVisible(false);
   save(); themeRefresh(); const w = activeWC(); if (w) w.focus();
 }
 ipcMain.on('ov', (e, name, p) => {
   if (!alive(tpV) || e.sender !== tpV.webContents || !tpPrev) return;
-  if (name === 'preview' && p) { if (HEX.test(p.a)) tpPrev.a = p.a; if (HEX.test(p.b)) tpPrev.b = p.b; tpPrev.i = clamp01(p.i); tpPrev.g = clamp01(p.g); themeRefresh(); }
+  if (name === 'preview' && p) { if (HEX.test(p.a)) tpPrev.a = p.a; if (HEX.test(p.b)) tpPrev.b = p.b; tpPrev.i = clamp01(p.i); tpPrev.g = clamp01(p.g); const s1 = S.spaces.find(s => s.id === tpPrev.id); if (s1 && typeof p.icon === 'string') s1.icon = p.icon.slice(0, 8); themeRefresh(); }
+  else if (name === 'mode' && ['system', 'light', 'dark'].includes(p)) { settings.theme = p; saveSettings(); applySettings(); setTimeout(() => { themeRefresh(); if (alive(tpV)) sendOv(tpV, 'dark', nativeTheme.shouldUseDarkColors); }, 120); }
   else if (name === 'done') closeTheme(true);
   else if (name === 'cancel') closeTheme(false);
-  else if (name === 'reset') { const sp = S.spaces.find(s => s.id === tpPrev.id); if (sp) delete sp.theme; closeTheme(false); }
+  else if (name === 'reset') { const sp = S.spaces.find(s => s.id === tpPrev.id); if (sp) { delete sp.theme; save(); } closeTheme(false); }
   else if (name === 'clearapp') { settings.appColor = ''; saveSettings(); const sp = S.spaces.find(s => s.id === tpPrev.id), th = themeOf(sp); Object.assign(tpPrev, { a: th.a, b: th.b }); themeRefresh(); sendOv(tpV, 'open', { name: sp.name, a: tpPrev.a, b: tpPrev.b, i: tpPrev.i, g: tpPrev.g, dark: nativeTheme.shouldUseDarkColors, appColor: false, defA: sp.color, defB: analogOf(sp.color), layout: sbMode() }); }
 });
 const _cmdActionsTh = cmdActions;
@@ -2744,3 +2806,42 @@ const _runActionTh = runAction;
 runAction = name => String(name) === 'podtheme' ? openTheme(S.activeSpace) : _runActionTh(name);
 const _raiseTp = raiseChrome;
 raiseChrome = function () { const r = _raiseTp.apply(this, arguments); try { if (alive(tpV) && tpPrev) win.contentView.addChildView(tpV); } catch {} return r; };
+
+// ---------- v3.17: sidebar pod form and the island's quick actions ----------
+let sbForm = false;
+function podForm(id) {
+  if (!alive(sbV) || !sbS) return;
+  const s = S.spaces.find(x => x.id === id); sbForm = true;
+  sendOv(sbV, 'podform', s ? { id: s.id, name: s.name, color: s.color, icon: s.icon || '' } : { id: '', name: '', color: PRESETS[S.spaces.length % PRESETS.length], icon: '' });
+  sbV.webContents.focus();
+}
+function quickInfo() {
+  const t = findTab(S.activeTab), v = t && views.get(t.id), w = v && !v.webContents.isDestroyed() ? v.webContents : null, sp = S.spaces.find(s => s.id === S.activeSpace) || S.spaces[0];
+  return { back: !!w && w.navigationHistory.canGoBack(), fwd: !!w && w.navigationHistory.canGoForward(), loading: !!w && w.isLoading(), star: !!t && (S.bookmarks || []).some(b => b.url === t.url && (b.space || S.spaces[0].id) === t.spaceId), pod: { name: sp.name, color: themeOf(sp).a } };
+}
+function quickDo(op) {
+  const w = activeWC(), t = findTab(S.activeTab);
+  if (op === 'back' && w) w.navigationHistory.goBack();
+  else if (op === 'fwd' && w) w.navigationHistory.goForward();
+  else if (op === 'reload' && w) w.isLoading() ? w.stop() : w.reload();
+  else if (op === 'find') { hideIsle(); return openCmd('cmd'); }
+  else if (op === 'star') toggleBookmark();
+  else if (op === 'copy' && t) { clipboard.writeText(t.url); toast('Link copied'); }
+  else if (op === 'shot') shot(false);
+  else if (op === 'downloads') { hideIsle(); return openDownloads(); }
+  else if (op === 'pod') return Menu.buildFromTemplate(S.spaces.map(s => ({ label: s.name, type: 'radio', checked: s.id === S.activeSpace, click: () => switchSpace(s.id) }))).popup({ window: win });
+  if (w) w.focus();
+  setTimeout(() => { if (isleS && alive(isleV)) fillIsle(); }, 300);
+}
+
+// ---------- v3.18: sidebar mini player and "Clear" ----------
+function playerInfo() {
+  const mi = mediaInfo(), t = mi && findTab(mediaTab); if (!t) return null;
+  return { id: t.id, title: String(t.title || t.url).slice(0, 100), icon: t.favicon || '', host: sbHost(t.url), playing: mi.playing, next: mi.next, prev: mi.prev };
+}
+// close this pod's unpinned tabs; the current tab, foldered tabs and anything playing sound stay
+function clearToday() {
+  const gone = S.tabs.filter(t => { const v = views.get(t.id); return t.kind === 'tab' && t.spaceId === S.activeSpace && t.id !== S.activeTab && !t.folderId && !(v && !v.webContents.isDestroyed() && v.webContents.isCurrentlyAudible()); });
+  gone.forEach(t => closeTab(t.id));
+  if (gone.length) toast('Cleared ' + gone.length + (gone.length === 1 ? ' tab' : ' tabs') + '. They’re in the archive button.');
+}

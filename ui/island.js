@@ -10,12 +10,13 @@ const tile = (key, text, click) => { const d = document.createElement('div'); d.
 function setMore(on) {
   open = on; B.classList.toggle('more', on);
   const n = $('more').children.length, rows = Math.min(3, Math.ceil(n / perRow));
-  B.style.setProperty('--h', (on && n ? 64 + rows * 43 + 18 : 64) + 'px');
-  orca.send('size', on && n ? 64 + rows * 43 + 58 : 104);
+  B.style.setProperty('--h', (on && n ? 104 + rows * 43 + 18 : 104) + 'px');
+  orca.send('size', on && n ? 104 + rows * 43 + 58 : 144);
 }
 orca.on('tabs', s => {
   B.style.setProperty('--accent', s.accent); B.style.setProperty('--w', s.w + 'px');
-  B.classList.toggle('calm', s.calm); B.classList.toggle('lite', s.lite);
+  B.classList.toggle('lt', !s.dark); B.classList.toggle('calm', s.calm);
+  const q = s.quick; if (q) { const b = k => document.querySelector(`[data-q="${k}"]`); b('back').disabled = !q.back; b('fwd').disabled = !q.fwd; b('star').classList.toggle('on', q.star); b('reload').classList.toggle('busy', q.loading); $('qpod').querySelector('i').style.background = q.pod.color; $('qpod').querySelector('b').textContent = q.pod.name; } B.classList.toggle('lite', s.lite);
   perRow = Math.max(4, Math.floor((s.w - 32) / 42));
   const keep = new Set(['+', '…']);
   s.tabs.forEach(t => {
@@ -68,3 +69,4 @@ orca.on('show', s => {
 });
 addEventListener('pointerdown', () => orca.send('refocus'));
 addEventListener('wheel', e => { if (!open) $('row').scrollLeft += e.deltaY; });
+document.querySelectorAll('[data-q]').forEach(b => { b.onclick = () => orca.send('q', b.dataset.q); });

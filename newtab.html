@@ -28,9 +28,13 @@ input:focus{background:rgba(34,34,40,.7);transform:none}
 #recent i{font-style:normal;display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--accent,#3b6df6);font-weight:600}
 #recent b,#recent small{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;font-weight:500}
 #recent small{opacity:.55;font-size:11px}
+#recent a{position:relative}
+#recent button{position:absolute;top:6px;right:6px;width:22px;height:22px;border:0;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;font:400 15px/22px system-ui;padding:0;cursor:pointer;opacity:0;transition:opacity .15s}
+#recent a:hover button,#recent button:focus-visible{opacity:1}#recent button:hover{background:#e5484d}
+#hide{margin-top:12px;border:0;background:none;color:rgba(255,255,255,.55);font:500 12px inherit;font-family:inherit;cursor:pointer}#hide:hover{color:#fff}#hide[hidden]{display:none}
 </style>
 <canvas id=c></canvas><video id=v muted loop autoplay playsinline></video><div id=veil></div>
-<div class=w><div id=clock></div><div id=greet></div><input id=q autofocus placeholder="Search or enter address" autocomplete=off spellcheck=false><div id=recent></div><div class=hint>Press <kbd>Ctrl</kbd> <kbd>K</kbd> for Spotlight</div></div>
+<div class=w><div id=clock></div><div id=greet></div><input id=q autofocus placeholder="Search or enter address" autocomplete=off spellcheck=false><div id=recent></div><button id=hide hidden>Hide recent sites</button><div class=hint>Press <kbd>Ctrl</kbd> <kbd>K</kbd> for Spotlight</div></div>
 <script>
 const $=id=>document.getElementById(id);
 const cv=$('c');
@@ -42,10 +46,17 @@ function tick(){
   document.documentElement.style.setProperty('--sky',`linear-gradient(170deg,${p[2]},${p[3]} 62%,${p[4]})`);
 }
 tick();setInterval(tick,10000);
+function draw(list){
+  $('recent').replaceChildren();$('hide').hidden=!list.length;
+  for(const r of list){const a=document.createElement('a'),i=document.createElement('i'),b=document.createElement('b'),m=document.createElement('small'),x=document.createElement('button');
+    a.href=r.url;i.textContent=r.host[0].toUpperCase();b.textContent=r.title;m.textContent=r.host;x.textContent='×';x.title='Remove and forget this site';
+    x.onclick=async e=>{e.preventDefault();e.stopPropagation();await orcaNewtab.forget(r.host);const n=await orcaNewtab.extra();if(n)draw(n.recent)};
+    a.append(i,b,m,x);$('recent').append(a)}
+}
+$('hide').onclick=async()=>{await orcaNewtab.hide();draw([])};
 (async()=>{const x=window.orcaNewtab&&orcaNewtab.extra&&await orcaNewtab.extra();if(!x)return;
   document.documentElement.style.setProperty('--accent',x.accent);
-  for(const r of x.recent){const a=document.createElement('a'),i=document.createElement('i'),b=document.createElement('b'),m=document.createElement('small');
-    a.href=r.url;i.textContent=r.host[0].toUpperCase();b.textContent=r.title;m.textContent=r.host;a.append(i,b,m);$('recent').append(a)}
+  draw(x.recent);
 })();
 (async()=>{
   try{const r=window.orcaNewtab&&await orcaNewtab.get();

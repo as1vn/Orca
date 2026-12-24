@@ -1,6 +1,9 @@
 // Runs inside Orca when started with --smoke (see scripts/smoke.js)
 module.exports = async c => {
   if (process.env.ORCA_SHOTS2) return require('./shots2.js')(c);
+  if (process.env.ORCA_SHOTS7) return require('./shots7.js')(c);
+  if (process.env.ORCA_SHOTS8) return require('./shots8.js')(c);
+  if (process.env.ORCA_DIAG) return require('./diag.js')(c);
   if (process.env.ORCA_SHOTS4) return require('./shots4.js')(c);
   if (process.env.ORCA_SHOTS3) return require('./shots3.js')(c);
   if (process.env.ORCA_SHOTS) return require('./shots.js')(c);
@@ -113,6 +116,37 @@ module.exports = async c => {
     const back = cursorAt(1, H / 2); await z(900); const peek = c.sbS() === 2; back();
     c.runAction('sidebar:off'); await z(600); return tip && docked && right && auto && peek && c.sbS() === 0 && c.pageBounds().x === 0;
   });
+  await check('drag reorders tabs, pins one and moves one to another pod', async () => {
+    c.runAction('sidebar:docked'); c.newTab('data:text/html,<title>one</title>'); await z(300); c.newTab('data:text/html,<title>two</title>'); await z(900);
+    const js = s => c.sbV().webContents.executeJavaScript(s), list = () => c.S.tabs.filter(t => t.kind === 'tab' && t.spaceId === c.S.activeSpace && !t.folderId);
+    const drag = (from, sel, fy) => js(`(()=>{const a=document.querySelector('#tabs [data-id="${from}"]'),o=a.getBoundingClientRect(),ev=(t,el,x,y)=>el.dispatchEvent(new PointerEvent(t,{bubbles:true,button:0,pointerId:1,clientX:x,clientY:y}));document.body.setPointerCapture=()=>{};ev('pointerdown',a,o.x+40,o.y+8);ev('pointermove',document,o.x+50,o.y+18);const r=document.querySelector('${sel}').getBoundingClientRect();ev('pointermove',document,r.x+r.width/2,r.y+r.height*${fy});ev('pointerup',document,0,0)})()`);
+    const [a, b] = list().slice(-2).map(t => t.id); await drag(b, `#tabs [data-id="${a}"]`, 0.2); await z(600);
+    const order = list().slice(-2).map(t => t.id).join() === [b, a].join();
+    await drag(b, '#head', 0.5); await z(600); const pinned = c.S.tabs.find(t => t.id === b).kind === 'pinned';
+    const other = c.S.spaces.find(s => s.id !== c.S.activeSpace); let moved = true;
+    if (other) { await drag(a, `.pd[data-pod="${other.id}"]`, 0.5); await z(900); const mt = c.S.tabs.find(t => t.id === a); moved = !!mt && mt.spaceId === other.id; }
+    c.runAction('sidebar:off'); await z(500); return order && pinned && moved && !!other;
+  });
+  await check('favourites and tabs stay in their pod; start page tiles can be removed', async () => {
+    const home = c.S.activeSpace, other = c.S.spaces.find(s => s.id !== home); if (!other) return false;
+    const t = c.newTab('data:text/html,<title>fav</title>'); await z(400); t.kind = 'fav';
+    const here = c.S.tabs.filter(x => x.spaceId === home).map(x => x.id);
+    c.runAction('sidebar:docked'); c.runAction('space:' + other.id); await z(1200);
+    const n = await c.sbV().webContents.executeJavaScript(`[...document.querySelectorAll('#ess [data-id],#tabs [data-id],#pins [data-id]')].map(e=>e.dataset.id)`);
+    const apart = !n.some(id => here.includes(id));
+    c.runAction('space:' + home); c.runAction('sidebar:off'); await z(500); c.closeTab(t.id); t.kind = 'tab'; c.closeTab(t.id);
+    c.S.history.unshift({ url: 'https://example.com/', title: 'Example', at: Date.now(), space: home });
+    c.newTab(); await z(1800); const w = c.activeWC(), js = s => w.executeJavaScript(s);
+    const had = await js(`[...document.querySelectorAll('#recent small')].some(e=>e.textContent==='example.com')`);
+    await js(`[...document.querySelectorAll('#recent a')].find(a=>a.textContent.includes('example.com')).querySelector('button').click()`); await z(1500);
+    return apart && had && !c.S.history.some(h => h.url === 'https://example.com/' && h.space === home);
+  });
+  await check('live activity shows a note while the sidebar is docked', async () => {
+    c.runAction('sidebar:docked'); await z(900); c.toast('Link copied'); await z(900);
+    const v = c.win().contentView.children.find(x => x.webContents && /live\.html/.test(x.webContents.getURL()));
+    const ok = !!v && await v.webContents.executeJavaScript(`document.body.classList.contains('on') && document.getElementById('t').textContent === 'Link copied'`);
+    c.runAction('sidebar:off'); await z(500); return ok;
+  });
   await check('App color and the pod theme picker drive the gradient', async () => {
     const st = c.settings(), before = c.tint().css, app0 = st.appColor;
     st.appColor = '#ff3366'; c.runAction('sidebarside:left'); c.runAction('sidebar:off'); await z(300);
@@ -125,6 +159,31 @@ module.exports = async c => {
     const sp = c.S.spaces.find(s => s.id === c.S.activeSpace), kept = !!sp.theme && sp.theme.a === '#2f9bff' && sp.color === '#2f9bff' && c.tint().color === '#2f9bff';
     delete sp.theme; sp.color = '#3b6df6';
     return viaApp && open && prev && cancelled && kept;
+  });
+  await check('picker sets a pod emoji; sidebar Clear and mini player work', async () => {
+    c.runAction('sidebar:docked'); await z(900); c.runAction('podtheme'); await z(1200); const p = s => c.tpV().webContents.executeJavaScript(s);
+    await p('document.querySelector(\'#emo button[data-e="🎮"]\').click()'); await z(300); await p('document.getElementById("done").click()'); await z(600);
+    const sp = c.S.spaces.find(s => s.id === c.S.activeSpace), emo = sp.icon === '🎮'; sp.icon = '';
+    c.newTab('data:text/html,<title>a</title>'); await z(300); c.newTab('data:text/html,<title>b</title>'); await z(500);
+    const mine = () => c.S.tabs.filter(t => t.kind === 'tab' && t.spaceId === c.S.activeSpace && !t.folderId).length, js = s => c.sbV().webContents.executeJavaScript(s);
+    await js('document.getElementById("clear").click()'); await z(900); const cleared = mine() === 1;
+    c.mediaFake(c.S.activeTab, { next: true, prev: true }); await z(2000);
+    const player = await js('document.body.classList.contains("pl-on") && !!document.getElementById("plt").textContent');
+    c.runAction('sidebar:off'); await z(500); return emo && cleared && player;
+  });
+  await check('sidebar + creates a pod, and the menu path edits it', async () => {
+    c.runAction('sidebar:docked'); await z(1000); const js = s => c.sbV().webContents.executeJavaScript(s), n = c.S.spaces.length;
+    await js('document.getElementById("bnew").click()'); await z(700);
+    const shown = await js('document.body.classList.contains("pf")');
+    await js('document.getElementById("pfn").value="Gym";document.getElementById("pfs").click()'); await z(900);
+    const made = c.S.spaces.length === n + 1 && c.S.spaces.at(-1).name === 'Gym';
+    c.runAction('sidebar:off'); await z(500); return shown && made;
+  });
+  await check('island has quick actions and follows light mode', async () => {
+    const [W] = c.win().getContentSize(), th = c.settings().theme; c.settings().theme = 'light'; c.runAction('islandmode:always'); c.runAction('dock:left');
+    const back = cursorAt(W / 2, 3); await z(1500); const v = c.isleV(); if (!v) { back(); return false; }
+    const ok = await v.webContents.executeJavaScript('document.body.classList.contains("lt") && document.querySelectorAll("#acts button").length === 9 && getComputedStyle(document.getElementById("pill")).backgroundColor === "rgb(255, 255, 255)"');
+    back(); c.settings().theme = th; c.runAction('islandmode:always'); return ok;
   });
   await check('compact capsule shows without hover, stays small, hides for Spotlight', async () => {
     const [W, H] = c.win().getContentSize(), back = cursorAt(W / 2, 400); c.runAction('islandmode:always'); await z(300);

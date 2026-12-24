@@ -48,3 +48,10 @@ body.mo.b #more{opacity:1;pointer-events:auto;transform:translateX(-50%)}
 .r b{flex:1;min-width:0;font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .r small{flex:none;color:var(--grey)}
 #tip{display:flex;flex-direction:column;gap:1px;border-radius:14px;padding:6px 13px;line-height:1.25;overflow:hidden}#tip b{font-weight:600;overflow:hidden;text-overflow:ellipsis}#tip small{font-size:11px;font-weight:400;color:#8e8e93}
+
+body.lt{--bg:#fff;color:#1b1b1f}
+body.lt #dock,body.lt #tip,body.lt #card,body.lt #more{box-shadow:0 0 0 1px rgba(0,0,0,.07),0 14px 34px rgba(0,0,0,.18)}
+body.lt .p{color:#fff}body.lt .p.act{box-shadow:0 0 0 2px #fff,0 0 0 3.5px #1b1b1f}
+body.lt .p.add,body.lt .p.more{background:#eeeef2;color:#1b1b1f}body.lt .p small{background:#1b1b1f;color:#fff}
+body.lt #strip{background:rgba(255,255,255,.9);box-shadow:0 1px 6px rgba(0,0,0,.18)}body.lt #strip i.act{box-shadow:0 0 0 1.5px #1b1b1f}
+body.lt #in{background:#eeeef2;color:#1b1b1f}body.lt .r:hover,body.lt .r.act{background:#eeeef2}body.lt #sw i.on{box-shadow:0 0 0 2px #fff,0 0 0 3.5px #1b1b1f}
